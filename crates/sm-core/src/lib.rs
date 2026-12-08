@@ -10,6 +10,7 @@ pub mod http_cue;
 pub mod midi;
 pub mod midi_in;
 pub mod model;
+pub mod music;
 pub mod osc;
 pub mod package;
 pub mod preflight;

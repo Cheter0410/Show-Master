@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+- New cue type **Music**: controls Apple Music or Spotify on the Mac that runs Show Master – meant
+  for preshow and aftershow music. Choose the app per cue, then an action: play a playlist (Apple
+  Music by name, Spotify by link or `spotify:` URI, optionally shuffled), play, pause, stop, next or
+  previous track, or set the volume. Starts fade in, pause/stop fade out, the volume change fades
+  to the new level. A newer music cue for the same app ends a fade still running.
+- The music plays on the app's own output, not through Show Master's audio patch. macOS asks once
+  for permission to control the app; music cues only work on a Mac, and the preflight warns
+  elsewhere. Like HTTP cues they stay silent on a backup computer.
+- Desktop inspector and browser UI have a Music tab. `ui/dist` rebuilt.
+
 ## 1.0.0
 
 - First stable release: the development phase is complete. From here on there are fixes and smaller

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Cue, CueList } from "./api";
-import { cueCount, stepMove, topLevelSelection } from "./cues";
+import type { Cue, CueList, Show } from "./api";
+import { cueCount, cueTarget, spotifyUri, stepMove, topLevelSelection } from "./cues";
 
 const memo = (id: number): Cue => ({ id, number: String(id), name: "", notes: "", color: "", pre_wait: 0, post_wait: 0, continue_mode: "do_not_continue", armed: true, tc_trigger: null, kind: { type: "memo" } }) as Cue;
 const group = (id: number, children: Cue[]): Cue => ({ ...memo(id), kind: { type: "group", mode: "parallel", children } }) as unknown as Cue;
@@ -40,5 +40,20 @@ describe("cueCount", () => {
   it("pluralises", () => {
     expect(cueCount(1)).toBe("1 cue");
     expect(cueCount(3)).toBe("3 cues");
+  });
+});
+
+describe("music cues", () => {
+  it("reads Spotify links and URIs", () => {
+    expect(spotifyUri("https://open.spotify.com/intl-de/playlist/37i9dQZF1DX4sWSpwq3LiO?si=abc")).toBe("spotify:playlist:37i9dQZF1DX4sWSpwq3LiO");
+    expect(spotifyUri("spotify:album:4aawyAB9vmqN3uQ7FjRGTy")).toBe("spotify:album:4aawyAB9vmqN3uQ7FjRGTy");
+    expect(spotifyUri("https://example.com/playlist/x")).toBeNull();
+    expect(spotifyUri("spotify:user:x")).toBeNull();
+  });
+  it("describes the cue in the list", () => {
+    const kind = { type: "music", app: "apple_music", action: "play_playlist", playlist: "Preshow", shuffle: true, volume: 70, fade: 2 };
+    expect(cueTarget({ ...memo(1), kind } as unknown as Cue, {} as Show)).toBe("Apple Music · Play playlist Preshow · 70 % · 2 s");
+    const stop = { ...kind, app: "spotify", action: "next" };
+    expect(cueTarget({ ...memo(1), kind: stop } as unknown as Cue, {} as Show)).toBe("Spotify · Next track");
   });
 });

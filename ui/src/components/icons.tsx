@@ -197,6 +197,13 @@ const TYPE_PATHS: Record<CueType, ReactNode> = {
       <path d="M4 7.5a4 4 0 0 1 4 4M4 3.5a8 8 0 0 1 8 8" />
     </>
   ),
+  music: (
+    <>
+      <path d="M6 12V3.5l7-1.5v8.5" />
+      <circle cx="4.3" cy="12" r="1.7" />
+      <circle cx="11.3" cy="10.5" r="1.7" />
+    </>
+  ),
   http: (
     <>
       <circle cx="8" cy="8" r="5.8" />

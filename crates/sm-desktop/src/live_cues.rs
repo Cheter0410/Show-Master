@@ -101,6 +101,7 @@ pub fn type_label(cue: &Cue) -> &'static str {
         CueKind::Osc(m) if m.lantern_action().is_some() => "Lantern",
         CueKind::Osc(_) => "OSC",
         CueKind::Http(_) => "HTTP",
+        CueKind::Music(_) => "Music",
         CueKind::Timecode(_) => "Timecode",
         CueKind::Control(_) => "Control",
         CueKind::Group(_) => "Group",
@@ -159,6 +160,7 @@ pub fn cue_target(cue: &Cue, show: &Show) -> String {
         }
         CueKind::Osc(m) => m.summary(),
         CueKind::Http(r) => r.summary(),
+        CueKind::Music(m) => m.summary(),
         CueKind::Timecode(t) => match &t.tc {
             TcAction::Start => "TC start".into(),
             TcAction::StartFrom { from } => format!("TC start from {from}"),

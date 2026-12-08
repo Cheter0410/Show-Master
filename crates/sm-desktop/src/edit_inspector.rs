@@ -211,6 +211,7 @@ fn single(
                 CueKind::Fade(_) => fade_tab(ui, show, cue, edit, out),
                 CueKind::Midi(_) => midi_tab(ui, state, cue, edit, out),
                 CueKind::Http(r) => http_tab(ui, cue.id, r, edit, out),
+                CueKind::Music(m) => music_tab(ui, cue.id, m, edit, out),
                 CueKind::Osc(m) if m.lantern_action().is_some() => {
                     let id = cue.id;
                     grid(("insp_lantern", id)).show(ui, |ui| {
@@ -1337,6 +1338,125 @@ fn timecode_tab(ui: &mut Ui, show: &Show, cue: &Cue, edit: &mut EditState, out: 
             );
             ui.end_row();
         }
+    });
+}
+
+fn music_tab(
+    ui: &mut Ui,
+    id: u64,
+    m: &sm_core::music::MusicCue,
+    edit: &mut EditState,
+    out: &mut Vec<Out>,
+) {
+    use sm_core::music::{MusicAction, MusicApp};
+    grid(("insp_music", id)).show(ui, |ui| {
+        label(ui, "App");
+        ui.horizontal(|ui| {
+            for a in MusicApp::ALL {
+                if ui.selectable_label(m.app == a, a.label()).clicked() && m.app != a {
+                    out.push(Out::Cmd(kind_patch(id, json!({ "app": a }))));
+                }
+            }
+        });
+        ui.end_row();
+        label(ui, "Action");
+        let mut picked = None;
+        egui::ComboBox::from_id_salt(("music_action", id))
+            .selected_text(m.action.label())
+            .width(160.0)
+            .show_ui(ui, |ui| {
+                for a in MusicAction::ALL {
+                    if ui.selectable_label(m.action == a, a.label()).clicked() && m.action != a {
+                        picked = Some(a);
+                    }
+                }
+            });
+        if let Some(a) = picked {
+            out.push(Out::Cmd(kind_patch(id, json!({ "action": a }))));
+        }
+        ui.end_row();
+        if m.action == MusicAction::PlayPlaylist {
+            let spotify = m.app == MusicApp::Spotify;
+            label(ui, if spotify { "Link" } else { "Playlist" });
+            fields::field(
+                ui,
+                &mut edit.drafts,
+                Id::unique(("music_playlist", id)),
+                &m.playlist,
+                Opts::new(if spotify { "Spotify link" } else { "Playlist name" }, 320.0).hint(
+                    if spotify {
+                        "https://open.spotify.com/playlist/... (Share > Copy link)"
+                    } else {
+                        "Name of the playlist in Apple Music"
+                    },
+                ),
+                out,
+                move |t| {
+                    let t = t.trim();
+                    if spotify && !t.is_empty() {
+                        sm_core::music::spotify_uri(t)?;
+                    }
+                    Ok(Some(kind_patch(id, json!({ "playlist": t }))))
+                },
+            );
+            ui.end_row();
+            label(ui, "Shuffle");
+            let mut shuffle = m.shuffle;
+            if ui
+                .checkbox(&mut shuffle, "Shuffle the playlist")
+                .accessible_name("Shuffle")
+                .changed()
+            {
+                out.push(Out::Cmd(kind_patch(id, json!({ "shuffle": shuffle }))));
+            }
+            ui.end_row();
+        }
+        if m.action.uses_volume() {
+            label(ui, "Volume");
+            ui.horizontal(|ui| {
+                int_field(
+                    ui,
+                    edit,
+                    out,
+                    ("music_volume", id),
+                    "Volume",
+                    i64::from(m.volume()),
+                    (0, 100),
+                    move |v| kind_patch(id, json!({ "volume": v })),
+                );
+                ui.label("%");
+                hint(ui, "the app's own volume");
+            });
+            ui.end_row();
+        }
+        if m.action.uses_fade() {
+            label(ui, if m.action.starts() { "Fade in" } else if m.action.ends() { "Fade out" } else { "Fade" });
+            ui.horizontal(|ui| {
+                time_field(ui, edit, out, ("music_fade", id), "Fade time", m.fade, move |v| {
+                    kind_patch(id, json!({ "fade": v }))
+                });
+                hint(ui, "0 = at once");
+            });
+            ui.end_row();
+        }
+        ui.label("");
+        let ok = if cfg!(target_os = "macos") {
+            m.validate()
+        } else {
+            Err("Music cues only work on a Mac.".into())
+        };
+        ui.label(
+            RichText::new(match &ok {
+                Ok(()) => format!(
+                    "Steers {} on this Mac. The music plays on the app's own output, not through Show Master's outputs. macOS asks once whether Show Master may control it.",
+                    m.app.label()
+                ),
+                Err(e) => e.clone(),
+            })
+            .small()
+            .color(if ok.is_ok() { theme::MUTED } else { theme::WARN }),
+        );
+        ui.end_row();
     });
 }
 

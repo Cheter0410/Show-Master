@@ -172,6 +172,13 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
                     push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
                 }
             }
+            CueKind::Music(m) => {
+                if !cfg!(target_os = "macos") {
+                    push(Severity::Warning, Some(cue.id), format!("{who}: music cues only work on a Mac"));
+                } else if let Err(e) = m.validate() {
+                    push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
+                }
+            }
             CueKind::Osc(m) => {
                 if let Err(e) = m.validate() {
                     push(Severity::Error, Some(cue.id), format!("{who}: {e}"));

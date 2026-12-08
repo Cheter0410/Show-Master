@@ -889,6 +889,45 @@ fn http_cue_sends_its_request() {
 }
 
 #[test]
+fn music_cue_hands_its_script_to_the_io_layer() {
+    use sm_core::music::{MusicAction, MusicApp, MusicCue};
+    let mut b = B::new();
+    b.cue(CueKind::Music(MusicCue {
+        app: MusicApp::Spotify,
+        action: MusicAction::Stop,
+        fade: 4.0,
+        ..MusicCue::default()
+    }));
+    let bad = b.cue(CueKind::Music(MusicCue {
+        app: MusicApp::AppleMusic,
+        action: MusicAction::PlayPlaylist,
+        playlist: String::new(),
+        ..MusicCue::default()
+    }));
+    let mut e = b.engine();
+    e.drain_actions();
+    e.command(Command::Go { list: None }).unwrap();
+    let sent: Vec<_> = e
+        .drain_actions()
+        .into_iter()
+        .filter_map(|a| match a {
+            Action::Music { app, script, seconds, .. } => Some((app, script, seconds)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "Spotify");
+    assert!(sent[0].1.contains("pause"));
+    assert_eq!(sent[0].2, 4.0);
+    // A playlist cue without a playlist is an error, not a silent no-op.
+    e.command(Command::Go { list: None }).unwrap();
+    assert!(e
+        .drain_events()
+        .iter()
+        .any(|ev| matches!(&ev.kind, EventKind::CueError { cue, .. } if *cue == bad)));
+}
+
+#[test]
 fn gain_and_routing_edits_reach_a_running_cue() {
     let mut b = B::new();
     let c = b.cue(audio(10.0));

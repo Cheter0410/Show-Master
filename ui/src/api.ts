@@ -115,6 +115,32 @@ export interface HttpKind {
   content_type: string;
 }
 
+export type MusicApp = "apple_music" | "spotify";
+export type MusicAction = "play_playlist" | "play" | "pause" | "stop" | "next" | "previous" | "volume";
+export const MUSIC_ACTIONS: { value: MusicAction; label: string }[] = [
+  { value: "play_playlist", label: "Play playlist" },
+  { value: "play", label: "Play" },
+  { value: "pause", label: "Pause" },
+  { value: "stop", label: "Stop" },
+  { value: "next", label: "Next track" },
+  { value: "previous", label: "Previous track" },
+  { value: "volume", label: "Set volume" },
+];
+
+/** Apple Music or Spotify on the Mac running Show Master. */
+export interface MusicKind {
+  type: "music";
+  app: MusicApp;
+  action: MusicAction;
+  /** Apple Music: playlist name. Spotify: link or spotify: URI. */
+  playlist: string;
+  shuffle: boolean;
+  /** The app's volume, 0-100. */
+  volume: number;
+  /** Seconds. */
+  fade: number;
+}
+
 export type TcAction =
   | { action: "start" | "stop" | "pause" | "resume" }
   | { action: "start_from"; from: string }
@@ -150,9 +176,9 @@ export interface MemoKind {
   type: "memo";
 }
 
-export type CueKind = AudioKind | FadeKind | MidiKind | OscKind | HttpKind | TimecodeKind | ControlKind | GroupKind | MemoKind;
+export type CueKind = AudioKind | FadeKind | MidiKind | OscKind | HttpKind | MusicKind | TimecodeKind | ControlKind | GroupKind | MemoKind;
 export type CueType = CueKind["type"];
-export const CUE_TYPES: CueType[] = ["audio", "fade", "midi", "osc", "http", "timecode", "control", "group", "memo"];
+export const CUE_TYPES: CueType[] = ["audio", "fade", "midi", "osc", "http", "music", "timecode", "control", "group", "memo"];
 
 export interface Cue {
   id: number;

@@ -1,14 +1,14 @@
 // Inspector for the selected cue(s). Edits go out as JSON merge patches on blur / Enter.
 import { useState } from "react";
 import {
-  CONTROL_ACTIONS, CUE_COLORS, FADE_CURVES, MIDI_MSG_TYPES, MSC_COMMANDS,
+  CONTROL_ACTIONS, CUE_COLORS, FADE_CURVES, MIDI_MSG_TYPES, MSC_COMMANDS, MUSIC_ACTIONS,
   type ContinueMode, type ControlKind, type Cue, type CuePatch, type FadeKind, type GroupKind, type GroupMode,
-  type MidiKind, type MidiMessage, type MidiMsgType, type OscKind, type HttpKind, type RoutePoint, type Show, type TimecodeKind,
+  type MidiKind, type MidiMessage, type MidiMsgType, type OscKind, type HttpKind, type MusicApp, type MusicKind, type RoutePoint, type Show, type TimecodeKind,
 } from "../api";
 import { formatOscArgs, parseOscArgs, validateOscAddress } from "../osc";
 import { run } from "../commands";
 import { Check, DbField, DraftField, NumField, Row, Select, TcField, TextField, TimeField } from "../components/fields";
-import { allCues, cueCount, cueLabel, findCue, TYPE_LABELS } from "../cues";
+import { allCues, cueCount, cueLabel, findCue, spotifyUri, TYPE_LABELS } from "../cues";
 import { useApp } from "../store";
 import { IconChevronDown, IconCopy, IconError, IconTrash, IconUp } from "../components/icons";
 import { deleteCues, duplicateCues } from "../editing";
@@ -392,6 +392,67 @@ function HttpTab({ cue, kind }: { cue: Cue; kind: HttpKind }) {
   );
 }
 
+function MusicTab({ cue, kind }: { cue: Cue; kind: MusicKind }) {
+  const apps: { value: MusicApp; label: string }[] = [
+    { value: "apple_music", label: "Apple Music" },
+    { value: "spotify", label: "Spotify" },
+  ];
+  const a = kind.action;
+  const usesVolume = a === "play_playlist" || a === "play" || a === "volume";
+  const usesFade = a !== "next" && a !== "previous";
+  const fadeLabel = a === "play_playlist" || a === "play" ? "Fade in" : a === "volume" ? "Fade" : "Fade out";
+  const spotify = kind.app === "spotify";
+  return (
+    <div className="insp-col">
+      <Row label="App">
+        <Select value={kind.app} options={apps} onChange={(v) => patchKind(cue, { app: v })} testId="music-app" width={150} />
+      </Row>
+      <Row label="Action">
+        <Select value={a} options={MUSIC_ACTIONS} onChange={(v) => patchKind(cue, { action: v })} testId="music-action" width={170} />
+      </Row>
+      {a === "play_playlist" ? (
+        <>
+          <Row label={spotify ? "Link" : "Playlist"} hint={spotify ? "Share → Copy link in Spotify, or a spotify: URI" : "name as shown in Apple Music"}>
+            <DraftField<string>
+              value={kind.playlist}
+              format={(v) => v}
+              parse={(t) => {
+                if (!t.trim()) return { ok: false, error: spotify ? "Paste a Spotify link" : "Enter a playlist name" };
+                if (!spotify) return { ok: true, value: t.trim() };
+                const uri = spotifyUri(t);
+                return uri ? { ok: true, value: uri } : { ok: false, error: "Not a Spotify playlist, album, artist, track or show link" };
+              }}
+              onCommit={(v) => patchKind(cue, { playlist: v })}
+              ariaLabel={spotify ? "Spotify link" : "Playlist name"}
+              testId="music-playlist"
+              mono={spotify}
+              width={320}
+            />
+          </Row>
+          <Row label="Shuffle">
+            <Check checked={kind.shuffle} onChange={(v) => patchKind(cue, { shuffle: v })} label="Shuffle" />
+          </Row>
+        </>
+      ) : null}
+      {usesVolume ? (
+        <Row label="Volume" hint="the app's own volume, 0-100">
+          <NumField value={kind.volume} integer min={0} max={100} ariaLabel="Music volume" testId="music-volume" width={80} onCommit={(v) => patchKind(cue, { volume: v })} />
+        </Row>
+      ) : null}
+      {usesFade ? (
+        <Row label={fadeLabel}>
+          <TimeField value={kind.fade} width={90} max={600} onCommit={(v) => patchKind(cue, { fade: Math.max(0, v ?? 0) })} />
+        </Row>
+      ) : null}
+      <Row label="">
+        <span className="muted">
+          Only when Show Master runs on a Mac. Plays on the app's own output; macOS asks once for permission.
+        </span>
+      </Row>
+    </div>
+  );
+}
+
 function OscTab({ cue, kind }: { cue: Cue; kind: OscKind }) {
   return (
     <div className="insp-col">
@@ -620,6 +681,7 @@ export function Inspector() {
         {cur === "kind" && k.type === "midi" ? <MidiTab cue={cue} kind={k} show={show} /> : null}
         {cur === "kind" && k.type === "osc" ? <OscTab cue={cue} kind={k} /> : null}
         {cur === "kind" && k.type === "http" ? <HttpTab cue={cue} kind={k} /> : null}
+        {cur === "kind" && k.type === "music" ? <MusicTab cue={cue} kind={k} /> : null}
         {cur === "kind" && k.type === "timecode" ? <TimecodeTab cue={cue} kind={k} rate={rate} start={show.timecode.start} /> : null}
         {cur === "kind" && k.type === "control" ? <ControlTab cue={cue} kind={k} show={show} /> : null}
         {cur === "kind" && k.type === "group" ? <GroupTab cue={cue} kind={k} /> : null}

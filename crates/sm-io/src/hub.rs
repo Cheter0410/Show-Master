@@ -41,6 +41,7 @@ pub struct Io {
     reconnect_backoff: std::time::Duration,
     pub midi: MidiHub,
     http: crate::http_out::HttpOut,
+    music: crate::music_out::MusicOut,
     /// Backup computer in standby: no MIDI / OSC / HTTP / timecode output.
     external_muted: bool,
     ltc_enabled: bool,
@@ -132,6 +133,7 @@ impl Io {
             reconnect_backoff: std::time::Duration::from_secs(5),
             midi: MidiHub::new(midi),
             http: crate::http_out::HttpOut::new(),
+            music: crate::music_out::MusicOut::new(),
             external_muted: false,
             ltc_enabled: false,
             mtc: MtcGenerator::new(sr),
@@ -207,12 +209,13 @@ impl Io {
     }
 
     /// Backup computer: silence everything that leaves this machine except
-    /// the audio itself (MIDI incl. MTC and RTP-MIDI, OSC, HTTP, LTC), so a
+    /// the audio itself (MIDI incl. MTC and RTP-MIDI, OSC, HTTP, music apps, LTC), so a
     /// device wired to both computers does not get every command twice.
     pub fn set_external_muted(&mut self, muted: bool) {
         self.external_muted = muted;
         self.midi.set_muted(muted);
         self.http.set_muted(muted);
+        self.music.set_muted(muted);
         self.audio
             .ltc
             .enabled
@@ -539,6 +542,18 @@ impl Io {
                     self.http.send_at(due, addr, bytes, summary);
                     Ok(())
                 }
+                Action::Music {
+                    at,
+                    app,
+                    script,
+                    summary,
+                    seconds,
+                } => {
+                    let due = self.clock.instant_of(self.local(at));
+                    let fade = std::time::Duration::from_secs_f64(seconds.clamp(0.0, 3600.0));
+                    self.music.send_at(due, app, script, summary, fade);
+                    Ok(())
+                }
                 Action::Osc { at, target, bytes } => {
                     let due = self.clock.instant_of(self.local(at));
                     self.midi
@@ -601,6 +616,7 @@ impl Io {
         }
         log.extend(self.midi.take_errors());
         log.extend(self.http.take_errors());
+        log.extend(self.music.take_errors());
         // MTC runs on the same clock as everything else.
         let until = self.local(logical_now);
         let (mtc, midi, clock, port) = (&mut self.mtc, &mut self.midi, &self.clock, &self.mtc_port);

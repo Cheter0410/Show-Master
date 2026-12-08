@@ -1,5 +1,6 @@
 // Pure helpers over the cue tree.
 import type { ActiveCue, Cue, CueList, CueType, Show } from "./api";
+import { MUSIC_ACTIONS } from "./api";
 import { formatOscArgs } from "./osc";
 
 export interface CueRow {
@@ -84,6 +85,7 @@ export const TYPE_LABELS: Record<CueType, string> = {
   midi: "MIDI",
   osc: "OSC",
   http: "HTTP",
+  music: "Music",
   timecode: "Timecode",
   control: "Control",
   group: "Group",
@@ -112,6 +114,14 @@ export function cueTarget(cue: Cue, show: Show): string {
     }
     case "http":
       return `${k.method} ${k.url}`;
+    case "music": {
+      const app = k.app === "spotify" ? "Spotify" : "Apple Music";
+      const act = MUSIC_ACTIONS.find((a) => a.value === k.action)?.label ?? k.action;
+      const what = k.action === "play_playlist" ? (k.playlist.trim() ? ` ${k.playlist.trim()}` : " (none chosen)") : "";
+      const vol = k.action === "play_playlist" || k.action === "play" || k.action === "volume" ? ` · ${k.volume} %` : "";
+      const fade = k.action !== "next" && k.action !== "previous" && k.fade > 0 ? ` · ${k.fade} s` : "";
+      return `${app} · ${act}${what}${vol}${fade}`;
+    }
     case "timecode": {
       const tc = k.tc;
       if (tc.action === "start_from") return `TC start from ${tc.from}`;
@@ -207,4 +217,19 @@ function findInList(list: CueList, id: number): Cue | null {
 /** "1 cue" / "3 cues" */
 export function cueCount(n: number): string {
   return `${n} cue${n === 1 ? "" : "s"}`;
+}
+
+/** Spotify link or URI → "spotify:kind:id" (same rules as the server). */
+export function spotifyUri(text: string): string | null {
+  const t = text.trim();
+  const kinds = ["playlist", "album", "artist", "track", "show"];
+  let parts: string[];
+  if (t.startsWith("spotify:")) parts = t.split(":").slice(1);
+  else {
+    const m = /^https?:\/\/open\.spotify\.com\/([^?#]*)/.exec(t);
+    if (!m) return null;
+    parts = m[1].split("/").filter((p) => p && !p.startsWith("intl-"));
+  }
+  if (parts.length !== 2 || !kinds.includes(parts[0]) || !/^[A-Za-z0-9]+$/.test(parts[1])) return null;
+  return `spotify:${parts[0]}:${parts[1]}`;
 }

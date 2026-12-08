@@ -542,6 +542,7 @@ impl Document {
                         sm_core::osc::LanternAction::Go,
                     )),
                     "http" => CueKind::Http(sm_core::http_cue::HttpRequest::default()),
+                    "music" => CueKind::Music(sm_core::music::MusicCue::default()),
                     "timecode" => CueKind::Timecode(TimecodeCue::default()),
                     "control" => CueKind::Control(ControlCue::default()),
                     "group" => CueKind::Group(GroupCue::default()),

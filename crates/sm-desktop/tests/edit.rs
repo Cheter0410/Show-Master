@@ -41,6 +41,16 @@ fn harness(env: &Env) -> Harness<'static, App> {
     env.harness()
 }
 
+/// "Add <kind> cue": a button on wide windows, inside the "Add cue" menu otherwise.
+fn add_cue(h: &mut Harness<'static, App>, kind: &str) {
+    let label = format!("Add {kind} cue");
+    if h.query_by_label(&label).is_none() {
+        h.get_by_label("Add cue").click();
+        settle(h);
+    }
+    h.get_by_label(&label).click();
+}
+
 fn find_cue(s: &Value, id: u64) -> Option<Value> {
     fn rec(cues: &[Value], id: u64) -> Option<Value> {
         for c in cues {
@@ -135,7 +145,7 @@ fn add_row_adds_a_memo_after_the_selection_and_selects_it() {
     let before = cues(&env).len();
     h.get_by_label("Cue 2 Fade intro").click();
     settle(&mut h);
-    h.get_by_label("Add memo cue").click();
+    add_cue(&mut h, "memo");
     env.wait(&mut h, "memo added", |s| {
         s["show"]["cue_lists"][0]["cues"].as_array().unwrap().len() == before + 1
     });
@@ -528,7 +538,7 @@ fn osc_cue_is_added_and_edited_in_the_inspector() {
     let env = Env::demo();
     let mut h = harness(&env);
     let before = cues(&env).len();
-    h.get_by_label("Add osc cue").click();
+    add_cue(&mut h, "osc");
     env.wait(&mut h, "osc added", |s| {
         s["show"]["cue_lists"][0]["cues"].as_array().unwrap().len() == before + 1
     });

@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use sm_core::model::{ControlAction, Cue, CueKind, Show, TcAction};
 
 /// Cue types offered in the add row (command name, button text).
-pub const ADD_TYPES: [(&str, &str); 10] = [
+pub const ADD_TYPES: [(&str, &str); 11] = [
     ("audio", "Audio…"),
     ("memo", "Memo"),
     ("fade", "Fade"),
@@ -30,6 +30,7 @@ pub const ADD_TYPES: [(&str, &str); 10] = [
     ("osc", "OSC"),
     ("lantern", "Lantern"),
     ("http", "HTTP"),
+    ("music", "Music"),
     ("timecode", "Timecode"),
     ("control", "Control"),
     ("group", "Group"),
@@ -632,6 +633,7 @@ pub fn type_label_of(kind: &str) -> &'static str {
         "osc" => "OSC",
         "lantern" => "Lantern",
         "http" => "HTTP",
+        "music" => "Music",
         "timecode" => "Timecode",
         "control" => "Control",
         "group" => "Group",
@@ -692,6 +694,7 @@ pub fn target_text(cue: &Cue, show: &Show) -> String {
         }
         CueKind::Osc(m) => m.summary(),
         CueKind::Http(r) => r.summary(),
+        CueKind::Music(m) => m.summary(),
         CueKind::Timecode(t) => match &t.tc {
             TcAction::Start => "TC start".into(),
             TcAction::StartFrom { from } => format!("TC start from {from}"),

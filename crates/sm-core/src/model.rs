@@ -668,6 +668,7 @@ impl Cue {
             CueKind::Midi(_) => "midi",
             CueKind::Osc(_) => "osc",
             CueKind::Http(_) => "http",
+            CueKind::Music(_) => "music",
             CueKind::Timecode(_) => "timecode",
             CueKind::Control(_) => "control",
             CueKind::Group(_) => "group",
@@ -686,6 +687,8 @@ pub enum CueKind {
     Osc(crate::osc::OscMessage),
     /// Send one plain HTTP request.
     Http(crate::http_cue::HttpRequest),
+    /// Steer Apple Music or Spotify on this Mac (walk-in / walk-out music).
+    Music(crate::music::MusicCue),
     Timecode(TimecodeCue),
     Control(ControlCue),
     Group(GroupCue),

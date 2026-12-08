@@ -86,6 +86,7 @@ pub fn action_text(cue: &Cue, show: &Show) -> String {
         ),
         CueKind::Osc(o) => o.summary(),
         CueKind::Http(h) => h.summary(),
+        CueKind::Music(m) => m.summary(),
         CueKind::Timecode(t) => match &t.tc {
             TcAction::Start => "TC start".into(),
             TcAction::StartFrom { from } => format!("TC start from {from}"),
@@ -134,6 +135,7 @@ pub fn rows(show: &Show) -> Vec<SheetRow> {
                     CueKind::Midi(_) => "MIDI",
                     CueKind::Osc(_) => "OSC",
                     CueKind::Http(_) => "HTTP",
+                    CueKind::Music(_) => "Music",
                     CueKind::Timecode(_) => "Timecode",
                     CueKind::Control(_) => "Control",
                     CueKind::Group(_) => "Group",

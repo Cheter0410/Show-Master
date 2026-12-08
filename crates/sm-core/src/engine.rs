@@ -195,6 +195,17 @@ pub enum Action {
         /// For the log: `POST http://...`.
         summary: String,
     },
+    /// One AppleScript for a music app (`app` is its name, e.g. `Spotify`):
+    /// a newer one for the same app replaces a fade still running.
+    Music {
+        at: u64,
+        app: String,
+        script: String,
+        /// For the log: `Spotify · Pause · fade 3 s`.
+        summary: String,
+        /// How long the script is expected to run (its fade).
+        seconds: f64,
+    },
     /// One OSC message (UDP payload) to `target` (`host:port`).
     Osc {
         at: u64,
@@ -1797,6 +1808,22 @@ impl Engine {
                         addr: target.addr(),
                         bytes,
                         summary: r.summary(),
+                    }),
+                    Err(e) => {
+                        self.cue_error(id, t, e);
+                        return;
+                    }
+                }
+                self.insts[ix].action_done = true;
+            }
+            CueKind::Music(m) => {
+                match m.script() {
+                    Ok(script) => self.actions.push(Action::Music {
+                        at: t,
+                        app: m.app.app_name().into(),
+                        script,
+                        summary: m.summary(),
+                        seconds: m.fade(),
                     }),
                     Err(e) => {
                         self.cue_error(id, t, e);

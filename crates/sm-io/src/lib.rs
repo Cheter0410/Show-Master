@@ -10,6 +10,7 @@ pub mod http_out;
 pub mod inputs;
 pub mod midi;
 pub mod midi_in;
+pub mod music_out;
 pub mod tc_in;
 
 mod hub;
