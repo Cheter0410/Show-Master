@@ -44,7 +44,7 @@ Schlüsselbund).
 
 | Variable | Wirkung |
 |---|---|
-| `SIGN_IDENTITY` | z. B. `Developer ID Application: Name (TEAMID)`: signiert mit Hardened Runtime und Zeitstempel, Entitlements aus `packaging/macos/entitlements.plist` (nur Audio-Eingang für LTC; die App ist nicht gesandboxt, Netzwerk braucht daher nichts), signiert auch das DMG |
+| `SIGN_IDENTITY` | z. B. `Developer ID Application: Name (TEAMID)`: signiert mit Hardened Runtime und Zeitstempel, Entitlements aus `packaging/macos/entitlements.plist` (Audio-Eingang für LTC, Apple Events für Music-Cues; die App ist nicht gesandboxt, Netzwerk braucht daher nichts), signiert auch das DMG |
 | `NOTARY_PROFILE` | Name eines mit `xcrun notarytool store-credentials <name> --apple-id … --team-id … --password <app-spezifisches Passwort>` gespeicherten Profils: notarisiert und „staplet“ App und DMG (die App einzeln, damit Gatekeeper auch auf Show-Rechnern ohne Internet prüfen kann) |
 
 Hinweis: Ein Programm-Update über den eingebauten Updater signiert die App danach wieder ad hoc (sie läuft

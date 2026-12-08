@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- macOS: the packaged app declares that it controls other apps, so macOS can ask for permission when
+  the first music cue runs.
+
 ## 1.1.0
 
 - New cue type **Music**: controls Apple Music or Spotify on the Mac that runs Show Master – meant
