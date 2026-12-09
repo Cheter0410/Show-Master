@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- macOS: the microphone indicator no longer flashes while Show Master is open. The audio device
+  list is refreshed every few seconds, and the audio library opened each device's input to read its
+  formats – on some Macs that took seconds and ran almost without pause. Each device is now read
+  once; later refreshes only compare names (a device that is plugged in again is read again).
+
 ## 1.1.1
 
 - macOS: the packaged app declares that it controls other apps, so macOS can ask for permission when

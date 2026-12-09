@@ -502,22 +502,46 @@ mod cpal_input {
                 return Vec::new();
             };
             let default_name = host.default_input_device().and_then(|d| d.name().ok());
-            let Ok(devices) = host.input_devices() else {
+            // Every config query opens the device's input on macOS (cpal 0.15)
+            // and lights the microphone indicator; the list is refreshed every
+            // few seconds, so each device is probed once: (channels, rate).
+            type ProbeCache = Vec<((String, String), Option<(usize, u32)>)>;
+            static PROBED: Mutex<ProbeCache> = Mutex::new(Vec::new());
+            let Ok(devices) = host.devices() else {
                 return Vec::new();
             };
-            devices
-                .filter_map(|d| {
-                    let name = d.name().ok()?;
-                    let cfg = d.default_input_config().ok()?;
-                    Some(InputDeviceInfo {
-                        id: name.clone(),
-                        is_default: default_name.as_deref() == Some(name.as_str()),
-                        name,
-                        channels: usize::from(cfg.channels()),
-                        default_sample_rate: cfg.sample_rate().0,
-                    })
-                })
-                .collect()
+            let mut cache = PROBED.lock().unwrap_or_else(|e| e.into_inner());
+            let mut seen = Vec::new();
+            let mut out = Vec::new();
+            for d in devices {
+                let Ok(name) = d.name() else { continue };
+                let key = (self.name.clone(), name.clone());
+                if seen.contains(&key) {
+                    continue; // devices are told apart by name: the first one counts
+                }
+                let probe = match cache.iter().find(|(k, _)| *k == key) {
+                    Some((_, p)) => *p,
+                    None => {
+                        let p = d
+                            .default_input_config()
+                            .ok()
+                            .map(|c| (usize::from(c.channels()), c.sample_rate().0));
+                        cache.push((key.clone(), p));
+                        p
+                    }
+                };
+                seen.push(key);
+                let Some((channels, default_sample_rate)) = probe else { continue };
+                out.push(InputDeviceInfo {
+                    id: name.clone(),
+                    is_default: default_name.as_deref() == Some(name.as_str()),
+                    name,
+                    channels,
+                    default_sample_rate,
+                });
+            }
+            cache.retain(|(k, _)| k.0 != self.name || seen.contains(k));
+            out
         }
 
         fn open_input(

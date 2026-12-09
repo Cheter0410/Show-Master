@@ -18,6 +18,53 @@ const COMMON_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000
 const SCRATCH_FRAMES: usize = 1024;
 
 /// One cpal host (CoreAudio, WASAPI, ASIO, ALSA, JACK).
+/// What a device offers for output; `None`: no output (an input-only device).
+#[derive(Clone)]
+struct OutputProbe {
+    max_output_channels: usize,
+    default_sample_rate: u32,
+    sample_rates: Vec<u32>,
+}
+
+/// Probes per (host, device name). On macOS cpal 0.15 opens the device's
+/// *input* for every config query, which lights the microphone indicator;
+/// the device watcher lists devices every few seconds, so each device is
+/// probed once and later lists only read the names.
+type ProbeCache = Vec<((String, String), Option<OutputProbe>)>;
+static PROBED: std::sync::Mutex<ProbeCache> = std::sync::Mutex::new(Vec::new());
+
+fn probe_output(d: &cpal::Device) -> Option<OutputProbe> {
+    let configs: Vec<_> = d.supported_output_configs().ok()?.collect();
+    if configs.is_empty() {
+        return None;
+    }
+    let max_output_channels = configs
+        .iter()
+        .map(|c| c.channels() as usize)
+        .max()
+        .unwrap_or(0);
+    let sample_rates: Vec<u32> = COMMON_RATES
+        .iter()
+        .copied()
+        .filter(|r| {
+            configs
+                .iter()
+                .any(|c| c.min_sample_rate().0 <= *r && *r <= c.max_sample_rate().0)
+        })
+        .collect();
+    let default_sample_rate = d
+        .default_output_config()
+        .map(|c| c.sample_rate().0)
+        .ok()
+        .or_else(|| sample_rates.first().copied())
+        .unwrap_or(48_000);
+    Some(OutputProbe {
+        max_output_channels,
+        default_sample_rate,
+        sample_rates,
+    })
+}
+
 pub struct CpalBackend {
     host_id: cpal::HostId,
     name: String,
@@ -187,48 +234,41 @@ impl AudioBackend for CpalBackend {
             return Vec::new();
         };
         let default_name = host.default_output_device().and_then(|d| d.name().ok());
-        let Ok(devices) = host.output_devices() else {
+        // `host.devices()`, not `output_devices()`: telling outputs apart needs
+        // the config probe below, which is only done for devices not seen yet.
+        let Ok(devices) = host.devices() else {
             return Vec::new();
         };
+        let mut cache = PROBED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = Vec::new();
         let mut out = Vec::new();
         for d in devices {
             let Ok(name) = d.name() else { continue };
-            let Ok(configs) = d.supported_output_configs() else {
-                continue;
-            };
-            let configs: Vec<_> = configs.collect();
-            if configs.is_empty() {
-                continue;
+            let key = (self.name.clone(), name.clone());
+            if seen.contains(&key) {
+                continue; // devices are told apart by name: the first one counts
             }
-            let max_output_channels = configs
-                .iter()
-                .map(|c| c.channels() as usize)
-                .max()
-                .unwrap_or(0);
-            let sample_rates: Vec<u32> = COMMON_RATES
-                .iter()
-                .copied()
-                .filter(|r| {
-                    configs
-                        .iter()
-                        .any(|c| c.min_sample_rate().0 <= *r && *r <= c.max_sample_rate().0)
-                })
-                .collect();
-            let default_sample_rate = d
-                .default_output_config()
-                .map(|c| c.sample_rate().0)
-                .ok()
-                .or_else(|| sample_rates.first().copied())
-                .unwrap_or(48_000);
+            let probe = match cache.iter().find(|(k, _)| *k == key) {
+                Some((_, p)) => p.clone(),
+                None => {
+                    let p = probe_output(&d);
+                    cache.push((key.clone(), p.clone()));
+                    p
+                }
+            };
+            seen.push(key);
+            let Some(p) = probe else { continue };
             out.push(DeviceInfo {
                 id: name.clone(),
                 is_default: default_name.as_deref() == Some(name.as_str()),
                 name,
-                max_output_channels,
-                default_sample_rate,
-                sample_rates,
+                max_output_channels: p.max_output_channels,
+                default_sample_rate: p.default_sample_rate,
+                sample_rates: p.sample_rates,
             });
         }
+        // A device that went away is probed again when it comes back.
+        cache.retain(|(k, _)| k.0 != self.name || seen.contains(k));
         out
     }
 
