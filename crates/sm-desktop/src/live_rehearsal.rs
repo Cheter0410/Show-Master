@@ -74,7 +74,12 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     );
     ui.separator();
     let mut cmd = None;
-    for (secs, text) in [(-10.0, "-10 s"), (-5.0, "-5 s"), (5.0, "+5 s"), (10.0, "+10 s")] {
+    for (secs, text) in [
+        (-10.0, "-10 s"),
+        (-5.0, "-5 s"),
+        (5.0, "+5 s"),
+        (10.0, "+10 s"),
+    ] {
         let name = if secs < 0.0 {
             format!("Jump back {} seconds", -secs as i32)
         } else {
@@ -107,7 +112,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         "Play the song from its start",
         playing,
     ) {
-        cmd = Some(json!({ "cmd": "nudge", "seconds": -1.0e9 }));
+        cmd = cue.map(|cue| json!({ "cmd": "seek_cue", "cue": cue, "time": 0.0 }));
     }
     ui.separator();
     if btn(
@@ -188,14 +193,15 @@ pub fn windows(app: &mut App, ctx: &egui::Context) {
                     .small()
                     .color(theme::MUTED),
             );
-            let te = ui.add(
-                egui::TextEdit::multiline(&mut text)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Light too late in the bridge")
-                    .id(egui::Id::unique("rehearsal_note_text")),
-            )
-            .accessible_name("Note text");
+            let te = ui
+                .add(
+                    egui::TextEdit::multiline(&mut text)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Light too late in the bridge")
+                        .id(egui::Id::unique("rehearsal_note_text")),
+                )
+                .accessible_name("Note text");
             te.request_focus();
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
             ui.horizontal(|ui| {
@@ -210,10 +216,13 @@ pub fn windows(app: &mut App, ctx: &egui::Context) {
         });
         if send {
             let t = text.trim().to_string();
-            app.cmd_then(json!({ "cmd": "rehearsal_note", "text": t }), |app, r| match r {
-                Ok(_) => app.toast("Note saved"),
-                Err(e) => app.toast_error(App::error_text(&e)),
-            });
+            app.cmd_then(
+                json!({ "cmd": "rehearsal_note", "text": t }),
+                |app, r| match r {
+                    Ok(_) => app.toast("Note saved"),
+                    Err(e) => app.toast_error(App::error_text(&e)),
+                },
+            );
         } else if keep && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             app.live.note_draft = Some(text);
         }

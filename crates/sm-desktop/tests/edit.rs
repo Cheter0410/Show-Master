@@ -724,7 +724,9 @@ fn waveform_click_sets_the_playhead_and_the_strip_draws_a_loop() {
     env.wait(&mut h, "second loop drawn", |s| {
         let l = &find_cue(s, id).unwrap()["kind"]["loops"];
         l.as_array().is_some_and(|a| a.len() == 2)
-            && l[1]["start"].as_f64().is_some_and(|x| (x - 1.8).abs() < 0.03)
+            && l[1]["start"]
+                .as_f64()
+                .is_some_and(|x| (x - 1.8).abs() < 0.03)
             && l[0]["release_on_go"] == true
     });
     // The in point still moves by its handle.
@@ -813,7 +815,10 @@ fn rehearsal_mode_bar_jumps_and_takes_notes() {
     env.wait(&mut h, "rehearsal mode", |s| s["mode"] == "rehearsal");
     let go = sm_server::runtime::parse_command(serde_json::json!({ "cmd": "go" })).unwrap();
     env.rt
-        .block_on(env.handle.command(go, sm_server::runtime::Role::Admin, "test"))
+        .block_on(
+            env.handle
+                .command(go, sm_server::runtime::Role::Admin, "test"),
+        )
         .unwrap();
     let elapsed = |h: &Harness<'static, App>| {
         h.state()
@@ -827,7 +832,11 @@ fn rehearsal_mode_bar_jumps_and_takes_notes() {
     let until = |h: &mut Harness<'static, App>, what: &str, f: &dyn Fn(f64) -> bool| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while !f(elapsed(h)) {
-            assert!(std::time::Instant::now() < deadline, "{what}: {}", elapsed(h));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{what}: {}",
+                elapsed(h)
+            );
             h.step();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

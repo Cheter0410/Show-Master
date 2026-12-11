@@ -39,10 +39,10 @@ pub mod clocks;
 pub mod cues;
 #[path = "live_meters.rs"]
 pub mod meters;
-#[path = "live_wave.rs"]
-mod wave;
 #[path = "live_rehearsal.rs"]
 pub mod rehearsal;
+#[path = "live_wave.rs"]
+mod wave;
 
 use crate::app::App;
 use crate::theme;
@@ -352,7 +352,9 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
             let mut wave = app.prefs.live_waveform;
             if ui
                 .checkbox(&mut wave, "Waveform")
-                .on_hover_text("Show the waveform of the audio playing above the cue list (this computer)")
+                .on_hover_text(
+                    "Show the waveform of the audio playing above the cue list (this computer)",
+                )
                 .changed()
             {
                 app.prefs.set_live_waveform(wave);

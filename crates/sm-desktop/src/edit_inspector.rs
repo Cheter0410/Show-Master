@@ -1679,7 +1679,10 @@ fn maestro_rows(
         });
     if let Some(a) = picked {
         let (address, args) = a.address_args();
-        out.push(Out::Cmd(kind_patch(id, json!({ "address": address, "args": args }))));
+        out.push(Out::Cmd(kind_patch(
+            id,
+            json!({ "address": address, "args": args }),
+        )));
     }
     ui.end_row();
     if let MaestroAction::Start(n) = cur {

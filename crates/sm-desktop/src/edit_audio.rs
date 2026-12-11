@@ -186,7 +186,9 @@ pub(crate) fn audio_tab(
                     )
                     .clicked()
                 {
-                    out.push(Out::Cmd(json!({ "cmd": "jump_to_marker", "cue": id, "marker": i })));
+                    out.push(Out::Cmd(
+                        json!({ "cmd": "jump_to_marker", "cue": id, "marker": i }),
+                    ));
                 }
             }
         });

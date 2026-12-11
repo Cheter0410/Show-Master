@@ -103,6 +103,7 @@ function LoopTag({ cue, lp, canRelease }: { cue: Cue; lp: LoopStatus; canRelease
 const LiveRow = memo(function LiveRow(p: RowProps) {
   const { cue, active } = p;
   const st = rowState(active, p.error, p.loaded);
+  const live = useApp((s) => s.doc?.mode === "live");
   const timing = active ? activeTiming(active) : null;
   const dur = cueDuration(cue);
   const cont = CONTINUE_GLYPH[cue.continue_mode];
@@ -166,7 +167,7 @@ const LiveRow = memo(function LiveRow(p: RowProps) {
         {st === "paused" ? <span className="tag tag-paused">PAUSED</span> : null}
         {active?.looping ? <LoopTag cue={cue} lp={active.looping} canRelease={p.canRelease} /> : null}
         {st === "loaded" ? <span className="tag tag-loaded">LOADED {formatDuration(p.loaded ?? 0, false)}</span> : null}
-        {p.canRelease && cue.kind.type === "audio" && cue.kind.markers?.length && (active || p.isPlayhead || p.selected) ? (
+        {p.canRelease && !live && cue.kind.type === "audio" && cue.kind.markers?.length && (active || p.isPlayhead || p.selected) ? (
           <span className="lrow-markers">
             {cue.kind.markers.map((m, i) => (
               <button

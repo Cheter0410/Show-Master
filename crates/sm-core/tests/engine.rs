@@ -911,7 +911,12 @@ fn music_cue_hands_its_script_to_the_io_layer() {
         .drain_actions()
         .into_iter()
         .filter_map(|a| match a {
-            Action::Music { app, script, seconds, .. } => Some((app, script, seconds)),
+            Action::Music {
+                app,
+                script,
+                seconds,
+                ..
+            } => Some((app, script, seconds)),
             _ => None,
         })
         .collect();
@@ -1239,8 +1244,18 @@ fn seeking_past_a_loop_stays_there() {
         file_duration: Some(10.0),
         file_rate: Some(SR),
         loops: vec![
-            Loop { name: "A".into(), start: 1.0, end: 3.0, ..Loop::default() },
-            Loop { name: "B".into(), start: 5.0, end: 7.0, ..Loop::default() },
+            Loop {
+                name: "A".into(),
+                start: 1.0,
+                end: 3.0,
+                ..Loop::default()
+            },
+            Loop {
+                name: "B".into(),
+                start: 5.0,
+                end: 7.0,
+                ..Loop::default()
+            },
         ],
         ..AudioCue::default()
     }));
@@ -1250,7 +1265,13 @@ fn seeking_past_a_loop_stays_there() {
     let t0 = e.now();
     e.advance(t0 + sr);
     let pos = |e: &Engine| {
-        let a = e.snapshot().active.iter().find(|a| a.cue == c).cloned().unwrap();
+        let a = e
+            .snapshot()
+            .active
+            .iter()
+            .find(|a| a.cue == c)
+            .cloned()
+            .unwrap();
         (a.file_pos.unwrap(), a.looping.map(|l| l.name))
     };
     // Playing in loop A; the editor jumps to 4 s, between the loops.
@@ -1275,7 +1296,11 @@ fn seeking_past_a_loop_stays_there() {
     e.command(Command::StopCue { cue: c }).ok();
     e.advance(e.now() + sr);
     e.command(Command::LoadCue { cue: c, time: 3.5 }).unwrap();
-    e.command(Command::SetPlayhead { list: None, cue: Some(c) }).unwrap();
+    e.command(Command::SetPlayhead {
+        list: None,
+        cue: Some(c),
+    })
+    .unwrap();
     e.command(Command::Go { list: None }).unwrap();
     let t3 = e.now();
     e.advance(t3 + sr);
@@ -1543,6 +1568,48 @@ fn an_immediate_loop_leaves_at_once_with_a_crossfade() {
     assert_eq!(a.looping.as_ref().unwrap().name, "Chorus");
     // Right after the intro's end in the file.
     assert!((a.file_pos.unwrap() - 4.0).abs() < 0.01);
+}
+
+#[test]
+fn in_live_songs_do_not_jump_but_loops_still_leave_with_a_fade() {
+    let sr = u64::from(SR);
+    let mut b = B::new();
+    let c = b.cue(two_loops(|l, i| {
+        if i == 0 {
+            l.immediate = true;
+            l.crossfade = 0.0;
+        }
+    }));
+    let mut e = b.engine();
+    e.set_live(true);
+    e.command(Command::Go { list: None }).unwrap();
+    let acts = e.drain_actions();
+    let (first, t0) = starts(&acts)[0];
+    e.advance(t0 + 5 * sr);
+    for jump in [
+        Command::SeekCue { cue: c, time: 1.0 },
+        Command::JumpToMarker { cue: c, marker: 0 },
+        Command::Nudge {
+            cue: None,
+            seconds: 5.0,
+        },
+        Command::Again { cue: None },
+    ] {
+        assert!(e.command(jump).unwrap_err().contains("Live"));
+    }
+    assert!(e.drain_actions().is_empty());
+    // Leaving the loop at once still works, never as a hard cut.
+    let t = e.now();
+    e.command(Command::ReleaseLoop { cue: c, name: None })
+        .unwrap();
+    let acts = e.drain_actions();
+    assert!(acts.iter().any(|a| matches!(a,
+        Action::StopVoice { voice, at, fade_frames, .. }
+            if *voice == first && *at == t && *fade_frames == sr / 20)));
+    assert_eq!(
+        e.snapshot().active[0].looping.as_ref().unwrap().name,
+        "Chorus"
+    );
 }
 
 #[test]

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.1
+
+- **No jumps in Live**: seeking, marker jumps, -10/+10 s and Again are refused in Live mode (from
+  any remote, OSC or MIDI too); the marker buttons are hidden there. Loops work as before,
+  including leaving one at once – always with a crossfade (the loop's, at least 50 ms).
+- Rehearsal notes: the position no longer reads "0:60.0" just before a full minute, and an empty
+  note is refused.
+- "From start" in the rehearsal bar seeks the song to 0 (it used a huge jump back before).
+- "Again" says so when the cue cannot start (e.g. a test list in Live) instead of doing nothing.
+- Source formatted with rustfmt throughout.
+- New robustness tests: the RTP-MIDI and timecode readers take 300,000 random, cut-off and
+  corrupted packets without a crash (the same tests are in Lantern and Maestro).
+
 ## 1.4.0
 
 - **Rehearsal is now a mode of its own**: EDIT · REHEARSAL · LIVE (desktop, browser, tablet). It looks

@@ -30,8 +30,7 @@ pub(super) fn general_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             }
         });
         row(ui, "Marker pre-roll", |ui| {
-            if let Some(v) =
-                num_field(ui, &mut st.drafts, "preroll", set.preroll, 0.0, 60.0, 70.0)
+            if let Some(v) = num_field(ui, &mut st.drafts, "preroll", set.preroll, 0.0, 60.0, 70.0)
             {
                 st.update_settings(json!({ "preroll": v }));
             }
@@ -166,7 +165,9 @@ pub(super) fn general_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             let mut on = st.live_waveform;
             if ui
                 .checkbox(&mut on, "Waveform of the audio playing")
-                .on_hover_text("A strip above the cue list with the waveform, the loops and the playhead")
+                .on_hover_text(
+                    "A strip above the cue list with the waveform, the loops and the playhead",
+                )
                 .changed()
             {
                 st.live_waveform = on;

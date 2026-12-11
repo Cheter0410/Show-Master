@@ -81,12 +81,22 @@ impl MusicOut {
 
     /// Run `script` for `app` at `due`. `fade` is how long the script is
     /// expected to take.
-    pub fn send_at(&self, due: Instant, app: String, script: String, summary: String, fade: Duration) {
+    pub fn send_at(
+        &self,
+        due: Instant,
+        app: String,
+        script: String,
+        summary: String,
+        fade: Duration,
+    ) {
         if self.muted {
             return;
         }
         if !cfg!(target_os = "macos") && !cfg!(test) {
-            push_log(&self.log, format!("Music cue {summary}: only possible on a Mac"));
+            push_log(
+                &self.log,
+                format!("Music cue {summary}: only possible on a Mac"),
+            );
             return;
         }
         let _ = self.tx.send(Job {
@@ -150,7 +160,10 @@ fn start(procs: &Procs, log: &Log, program: &'static str, job: Job, generation: 
     let child = match child {
         Ok(c) => c,
         Err(e) => {
-            push_log(log, format!("Music cue {} failed: {program}: {e}", job.summary));
+            push_log(
+                log,
+                format!("Music cue {} failed: {program}: {e}", job.summary),
+            );
             return;
         }
     };
@@ -184,7 +197,13 @@ fn watch(procs: &Procs, log: &Log, app: &str, generation: u64) {
             Ok(None) => {
                 let _ = r.child.kill();
                 let _ = r.child.wait();
-                push_log(log, format!("Music cue {}: {app} did not answer, stopped waiting", r.summary));
+                push_log(
+                    log,
+                    format!(
+                        "Music cue {}: {app} did not answer, stopped waiting",
+                        r.summary
+                    ),
+                );
             }
             Ok(Some(status)) if status.success() => {
                 tracing::info!("Music cue {}: done", r.summary);
@@ -194,7 +213,10 @@ fn watch(procs: &Procs, log: &Log, app: &str, generation: u64) {
                 if let Some(mut e) = r.child.stderr.take() {
                     let _ = e.read_to_string(&mut err);
                 }
-                push_log(log, format!("Music cue {} failed: {}", r.summary, explain(&err)));
+                push_log(
+                    log,
+                    format!("Music cue {} failed: {}", r.summary, explain(&err)),
+                );
             }
             Err(e) => push_log(log, format!("Music cue {} failed: {e}", r.summary)),
         }
@@ -205,17 +227,27 @@ fn watch(procs: &Procs, log: &Log, app: &str, generation: u64) {
 
 /// osascript's error in words for the operator.
 fn explain(stderr: &str) -> String {
-    let line = stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
     if line.contains("-1743") || line.contains("Not authorized") || line.contains("not allowed") {
         return "macOS does not let Show Master control the app yet: System Settings > Privacy & Security > Automation, allow it for Show Master".into();
     }
-    if line.contains("-1728") || line.contains("Can’t get playlist") || line.contains("Can't get playlist") {
+    if line.contains("-1728")
+        || line.contains("Can’t get playlist")
+        || line.contains("Can't get playlist")
+    {
         return "no playlist with that name in Apple Music".into();
     }
     if line.contains("-600") || line.contains("isn’t running") || line.contains("isn't running") {
         return "the app is not running".into();
     }
-    if line.contains("-2700") || line.contains("Can’t get application") || line.contains("Can't get application") {
+    if line.contains("-2700")
+        || line.contains("Can’t get application")
+        || line.contains("Can't get application")
+    {
         return "the app is not installed".into();
     }
     if line.is_empty() {
@@ -252,27 +284,55 @@ mod tests {
         let ok = dir.join("ok.sh");
         std::fs::write(&ok, format!("touch {}\n", mark.display())).unwrap();
         let bad = dir.join("bad.sh");
-        std::fs::write(&bad, "echo 'execution error: Not authorized to send Apple events (-1743)' >&2\nexit 1\n").unwrap();
+        std::fs::write(
+            &bad,
+            "echo 'execution error: Not authorized to send Apple events (-1743)' >&2\nexit 1\n",
+        )
+        .unwrap();
         let slow = dir.join("slow.sh");
         std::fs::write(&slow, format!("sleep 5\ntouch {}.slow\n", mark.display())).unwrap();
 
         let out = MusicOut::with_program("sh");
         let at = Instant::now() + Duration::from_millis(150);
-        out.send_at(at, "Music".into(), ok.display().to_string(), "ok".into(), Duration::ZERO);
+        out.send_at(
+            at,
+            "Music".into(),
+            ok.display().to_string(),
+            "ok".into(),
+            Duration::ZERO,
+        );
         std::thread::sleep(Duration::from_millis(60));
         assert!(!mark.exists(), "ran before it was due");
         std::thread::sleep(Duration::from_millis(400));
         assert!(mark.exists());
 
-        out.send_at(Instant::now(), "Spotify".into(), bad.display().to_string(), "bad".into(), Duration::ZERO);
+        out.send_at(
+            Instant::now(),
+            "Spotify".into(),
+            bad.display().to_string(),
+            "bad".into(),
+            Duration::ZERO,
+        );
         let errs = wait_for(&out, 1);
         assert_eq!(errs.len(), 1);
         assert!(errs[0].contains("Automation"), "{errs:?}");
 
         // A slow script is ended by the next cue for the same app, without an error.
-        out.send_at(Instant::now(), "Music".into(), slow.display().to_string(), "slow".into(), Duration::from_secs(5));
+        out.send_at(
+            Instant::now(),
+            "Music".into(),
+            slow.display().to_string(),
+            "slow".into(),
+            Duration::from_secs(5),
+        );
         std::thread::sleep(Duration::from_millis(200));
-        out.send_at(Instant::now(), "Music".into(), ok.display().to_string(), "ok2".into(), Duration::ZERO);
+        out.send_at(
+            Instant::now(),
+            "Music".into(),
+            ok.display().to_string(),
+            "ok2".into(),
+            Duration::ZERO,
+        );
         std::thread::sleep(Duration::from_millis(500));
         assert!(out.take_errors().is_empty());
         assert!(!dir.join("ran.slow").exists());
@@ -283,18 +343,36 @@ mod tests {
     fn muted_drops_cues() {
         let mut out = MusicOut::with_program("definitely-not-a-program");
         out.set_muted(true);
-        out.send_at(Instant::now(), "Music".into(), String::new(), "x".into(), Duration::ZERO);
+        out.send_at(
+            Instant::now(),
+            "Music".into(),
+            String::new(),
+            "x".into(),
+            Duration::ZERO,
+        );
         std::thread::sleep(Duration::from_millis(200));
         assert!(out.take_errors().is_empty());
         out.set_muted(false);
-        out.send_at(Instant::now(), "Music".into(), String::new(), "x".into(), Duration::ZERO);
+        out.send_at(
+            Instant::now(),
+            "Music".into(),
+            String::new(),
+            "x".into(),
+            Duration::ZERO,
+        );
         assert!(wait_for(&out, 1)[0].contains("failed"));
     }
 
     #[test]
     fn explains_common_errors() {
-        assert!(explain("0:5: execution error: Music got an error: Can’t get playlist \"X\". (-1728)").contains("no playlist"));
-        assert!(explain("execution error: Not authorized to send Apple events to Music. (-1743)").contains("Automation"));
+        assert!(explain(
+            "0:5: execution error: Music got an error: Can’t get playlist \"X\". (-1728)"
+        )
+        .contains("no playlist"));
+        assert!(
+            explain("execution error: Not authorized to send Apple events to Music. (-1743)")
+                .contains("Automation")
+        );
         assert_eq!(explain("something else"), "something else");
     }
 }

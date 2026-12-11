@@ -967,9 +967,8 @@ impl Runtime {
         self.pump();
         let rate_changed = self.io.reopen_audio(&self.doc.show);
         if rate_changed {
-            let rehearsal = self.engine.rehearsal();
             self.engine = Engine::new(self.doc.show.clone(), self.io.sample_rate());
-            self.engine.set_rehearsal(rehearsal);
+            self.engine.set_rehearsal(self.mode == Mode::Rehearsal);
             self.engine.set_live(self.mode == Mode::Live);
         }
         self.update_lookahead();
@@ -1304,7 +1303,11 @@ impl Runtime {
                 if self.mode == Mode::Live {
                     return Err("live_mode".into());
                 }
-                let note = self.rehearsal_note(text.trim());
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err("the note is empty".into());
+                }
+                let note = self.rehearsal_note(text);
                 let r = self.doc.apply(EditCommand::AddNote { note }, &Probe)?;
                 self.show_changed();
                 Ok(r)
@@ -1614,16 +1617,17 @@ impl Runtime {
     /// by), where it is and the timecode.
     fn rehearsal_note(&self, text: &str) -> sm_core::model::RehearsalNote {
         let snap = self.engine.snapshot();
-        let cue = self.engine.rehearsal_cue().or_else(|| {
-            snap.lists.first().and_then(|l| l.playhead)
-        });
+        let cue = self
+            .engine
+            .rehearsal_cue()
+            .or_else(|| snap.lists.first().and_then(|l| l.playhead));
         let label = cue
             .and_then(|c| self.doc.show.cue(c))
             .map(|c| format!("{} {}", c.number, c.name).trim().to_string())
             .unwrap_or_default();
         let mut pos = Vec::new();
         if let Some(p) = cue.and_then(|c| self.engine.audio_pos(c)) {
-            pos.push(format!("{}:{:04.1}", (p / 60.0) as u64, p % 60.0));
+            pos.push(minutes_seconds(p));
         }
         if snap.tc.running {
             pos.push(format!("TC {}", snap.tc_position));
@@ -1808,5 +1812,24 @@ impl Runtime {
             let _ = self.handle.events.send(Outbound::Log(text));
         }
         let _ = self.handle.events.send(Outbound::Tick(tick_text));
+    }
+}
+
+/// `secs` as "m:ss.s", rounded to a tenth (59.96 s is "1:00.0").
+fn minutes_seconds(secs: f64) -> String {
+    let tenths = (secs.max(0.0) * 10.0).round() as u64;
+    format!("{}:{:02}.{}", tenths / 600, tenths % 600 / 10, tenths % 10)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::minutes_seconds;
+
+    #[test]
+    fn positions_round_into_the_next_minute() {
+        assert_eq!(minutes_seconds(0.0), "0:00.0");
+        assert_eq!(minutes_seconds(59.96), "1:00.0");
+        assert_eq!(minutes_seconds(83.44), "1:23.4");
+        assert_eq!(minutes_seconds(-3.0), "0:00.0");
     }
 }

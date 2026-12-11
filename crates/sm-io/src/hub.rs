@@ -244,7 +244,11 @@ impl Io {
     /// Everything received on the inputs since the last call, stamped in
     /// engine time. Never blocks.
     pub fn poll_inputs(&mut self) -> crate::inputs::InputBatch {
-        let heard = if self.heard.ready() { &self.heard } else { &self.clock };
+        let heard = if self.heard.ready() {
+            &self.heard
+        } else {
+            &self.clock
+        };
         self.inputs.poll(&self.clock, heard, self.base)
     }
 
@@ -636,7 +640,11 @@ impl Io {
         log.extend(self.music.take_errors());
         // MTC runs on the same clock as everything else.
         let until = self.local(logical_now);
-        let clock = if self.heard.ready() { &self.heard } else { &self.clock };
+        let clock = if self.heard.ready() {
+            &self.heard
+        } else {
+            &self.clock
+        };
         let (mtc, midi, port) = (&mut self.mtc, &mut self.midi, &self.mtc_port);
         mtc.advance(until, &mut |sample, bytes| {
             if let Some(port) = port {

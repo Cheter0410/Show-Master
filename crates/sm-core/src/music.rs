@@ -144,7 +144,9 @@ pub fn spotify_uri(text: &str) -> Result<String, String> {
         if (KINDS.contains(&kind) || kind == "user") && ok_id(id) {
             return Ok(t.to_string());
         }
-        return Err(format!("\"{t}\" is not a Spotify URI Show Master understands"));
+        return Err(format!(
+            "\"{t}\" is not a Spotify URI Show Master understands"
+        ));
     }
     let path = t
         .split_once("open.spotify.com/")
@@ -157,7 +159,9 @@ pub fn spotify_uri(text: &str) -> Result<String, String> {
         .collect();
     match segs.as_slice() {
         [kind, id, ..] if KINDS.contains(kind) && ok_id(id) => Ok(format!("spotify:{kind}:{id}")),
-        _ => Err(format!("\"{t}\" does not point at a playlist, album, artist or track")),
+        _ => Err(format!(
+            "\"{t}\" does not point at a playlist, album, artist or track"
+        )),
     }
 }
 
@@ -380,7 +384,12 @@ mod tests {
 
     #[test]
     fn apple_music_playlist_with_fade_in() {
-        let mut c = cue(MusicApp::AppleMusic, MusicAction::PlayPlaylist, "Pre \"Show\"", 2.0);
+        let mut c = cue(
+            MusicApp::AppleMusic,
+            MusicAction::PlayPlaylist,
+            "Pre \"Show\"",
+            2.0,
+        );
         c.shuffle = true;
         c.volume = 70;
         let s = c.script().unwrap();
@@ -418,7 +427,9 @@ mod tests {
 
     #[test]
     fn stopping_fades_out_and_puts_the_volume_back() {
-        let s = cue(MusicApp::AppleMusic, MusicAction::Stop, "", 8.0).script().unwrap();
+        let s = cue(MusicApp::AppleMusic, MusicAction::Stop, "", 8.0)
+            .script()
+            .unwrap();
         assert!(s.starts_with("if application \"Music\" is running then\n"));
         assert!(s.ends_with("end tell\nend if"));
         let before = s.find("set smBefore to sound volume").unwrap();
@@ -427,25 +438,43 @@ mod tests {
         assert!(before < stop && stop < restore);
         assert!(s.contains("repeat with i from 1 to 80"));
         // Spotify has no stop: it pauses.
-        let s = cue(MusicApp::Spotify, MusicAction::Stop, "", 0.0).script().unwrap();
+        let s = cue(MusicApp::Spotify, MusicAction::Stop, "", 0.0)
+            .script()
+            .unwrap();
         assert!(s.contains("\npause\n"));
         assert!(!s.contains("smBefore"));
     }
 
     #[test]
     fn simple_actions_and_checks() {
-        let s = cue(MusicApp::Spotify, MusicAction::Next, "", 5.0).script().unwrap();
+        let s = cue(MusicApp::Spotify, MusicAction::Next, "", 5.0)
+            .script()
+            .unwrap();
         assert!(s.contains("next track"));
         assert!(!s.contains("sound volume"));
         let c = cue(MusicApp::AppleMusic, MusicAction::Volume, "", 1.5);
         assert!(c.script().unwrap().contains("repeat with i from 1 to 15"));
         assert_eq!(c.summary(), "Apple Music · Set volume · 80 % in 1.5 s");
         // A playlist cue needs a playlist; other actions do not.
-        assert!(cue(MusicApp::AppleMusic, MusicAction::PlayPlaylist, " ", 0.0).validate().is_err());
-        assert!(cue(MusicApp::Spotify, MusicAction::PlayPlaylist, "nope", 0.0).validate().is_err());
-        assert!(cue(MusicApp::Spotify, MusicAction::Pause, "", 0.0).validate().is_ok());
-        assert!(cue(MusicApp::AppleMusic, MusicAction::Play, "", -1.0).validate().is_err());
-        assert!(cue(MusicApp::AppleMusic, MusicAction::Play, "", 9999.0).validate().is_err());
+        assert!(
+            cue(MusicApp::AppleMusic, MusicAction::PlayPlaylist, " ", 0.0)
+                .validate()
+                .is_err()
+        );
+        assert!(
+            cue(MusicApp::Spotify, MusicAction::PlayPlaylist, "nope", 0.0)
+                .validate()
+                .is_err()
+        );
+        assert!(cue(MusicApp::Spotify, MusicAction::Pause, "", 0.0)
+            .validate()
+            .is_ok());
+        assert!(cue(MusicApp::AppleMusic, MusicAction::Play, "", -1.0)
+            .validate()
+            .is_err());
+        assert!(cue(MusicApp::AppleMusic, MusicAction::Play, "", 9999.0)
+            .validate()
+            .is_err());
         assert_eq!(
             cue(MusicApp::Spotify, MusicAction::PlayPlaylist, "", 0.0).summary(),
             "Spotify · Play playlist (none chosen) · 80 %"
@@ -485,6 +514,9 @@ mod tests {
     #[test]
     fn reads_older_and_partial_json() {
         let c: MusicCue = serde_json::from_str(r#"{"app":"spotify","action":"stop"}"#).unwrap();
-        assert_eq!((c.app, c.action, c.volume), (MusicApp::Spotify, MusicAction::Stop, 80));
+        assert_eq!(
+            (c.app, c.action, c.volume),
+            (MusicApp::Spotify, MusicAction::Stop, 80)
+        );
     }
 }

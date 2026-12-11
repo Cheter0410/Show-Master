@@ -422,7 +422,10 @@ mod tests {
             assert_eq!(m.lantern_action(), None);
             m.encode().unwrap();
         }
-        assert_eq!(OscMessage::lantern(LanternAction::Go).maestro_action(), None);
+        assert_eq!(
+            OscMessage::lantern(LanternAction::Go).maestro_action(),
+            None
+        );
         assert_eq!(OscMessage::default().maestro_action(), None);
     }
 

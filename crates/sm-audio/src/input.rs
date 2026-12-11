@@ -531,7 +531,9 @@ mod cpal_input {
                     }
                 };
                 seen.push(key);
-                let Some((channels, default_sample_rate)) = probe else { continue };
+                let Some((channels, default_sample_rate)) = probe else {
+                    continue;
+                };
                 out.push(InputDeviceInfo {
                     id: name.clone(),
                     is_default: default_name.as_deref() == Some(name.as_str()),

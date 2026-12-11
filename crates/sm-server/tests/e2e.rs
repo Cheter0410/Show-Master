@@ -425,6 +425,11 @@ async fn full_show_flow_over_websocket() {
             .unwrap_err(),
         "rehearsal_mode"
     );
+    assert!(control
+        .cmd(json!({ "cmd": "rehearsal_note", "text": "  " }))
+        .await
+        .unwrap_err()
+        .contains("empty"));
     control
         .cmd(json!({ "cmd": "rehearsal_note", "text": "light too late" }))
         .await

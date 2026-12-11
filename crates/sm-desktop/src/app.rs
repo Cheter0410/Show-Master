@@ -406,7 +406,11 @@ impl App {
                 });
             }
             Mode::Edit | Mode::Rehearsal if self.mode() != mode => {
-                let name = if mode == Mode::Rehearsal { "rehearsal" } else { "edit" };
+                let name = if mode == Mode::Rehearsal {
+                    "rehearsal"
+                } else {
+                    "edit"
+                };
                 self.cmd_then(json!({ "cmd": "set_mode", "mode": name }), move |app, r| {
                     if let Err(e) = r {
                         if e == "cues_running" {
@@ -1743,7 +1747,12 @@ impl App {
         };
         // Right-to-left layout: LIVE is added first.
         if ui
-            .add(pill("LIVE", mode == Mode::Live, theme::LIVE, Color32::WHITE))
+            .add(pill(
+                "LIVE",
+                mode == Mode::Live,
+                theme::LIVE,
+                Color32::WHITE,
+            ))
             .on_hover_text("Switch to Live mode (runs the pre-flight check)")
             .clicked()
         {
@@ -1766,7 +1775,12 @@ impl App {
             self.request_mode(Mode::Rehearsal);
         }
         if ui
-            .add(pill("EDIT", mode == Mode::Edit, theme::EDIT, Color32::WHITE))
+            .add(pill(
+                "EDIT",
+                mode == Mode::Edit,
+                theme::EDIT,
+                Color32::WHITE,
+            ))
             .clicked()
         {
             self.request_mode(Mode::Edit);

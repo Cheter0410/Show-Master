@@ -770,6 +770,16 @@ impl Engine {
         !self.live || !self.show.list(list).is_some_and(|l| l.test)
     }
 
+    /// In Live a song plays as it is: no jumps (seek, marker, nudge,
+    /// again). Loops and their release still work.
+    fn no_jumps_in_live(&self) -> Result<(), String> {
+        if self.live {
+            Err("jumps are not available in Live mode".into())
+        } else {
+            Ok(())
+        }
+    }
+
     fn remember_jump(&mut self, cue: CueId, time: f64) {
         let f = self.fr(time.max(0.0));
         self.last_jump.insert(cue, f);
@@ -791,7 +801,10 @@ impl Engine {
             .filter(|i| {
                 i.started
                     && !i.action_done
-                    && matches!(self.show.cue(i.cue).map(|c| &c.kind), Some(CueKind::Audio(_)))
+                    && matches!(
+                        self.show.cue(i.cue).map(|c| &c.kind),
+                        Some(CueKind::Audio(_))
+                    )
             })
             .max_by_key(|i| (i.since, i.id))
             .map(|i| i.cue)
@@ -1304,7 +1317,10 @@ impl Engine {
             return 0;
         };
         let at = a.start.max(0.0) + self.secs(offset);
-        a.active_loops().iter().take_while(|l| l.end <= at + 1e-9).count()
+        a.active_loops()
+            .iter()
+            .take_while(|l| l.end <= at + 1e-9)
+            .count()
     }
 
     fn seg_spec(&self, a: &AudioCue, from: f64, k: usize, offset_frames: u64) -> VoiceSpec {
@@ -2558,9 +2574,7 @@ impl Engine {
             let gap = match p.continue_mode {
                 ContinueMode::DoNotContinue => return None,
                 ContinueMode::AutoContinue => self.fr(p.pre_wait) + self.fr(p.post_wait),
-                ContinueMode::AutoFollow => {
-                    self.fr(p.pre_wait) + self.fr(p.action_duration()?)
-                }
+                ContinueMode::AutoFollow => self.fr(p.pre_wait) + self.fr(p.action_duration()?),
             };
             d += gap;
             if let Some(tc) = p.tc_trigger {
@@ -3094,6 +3108,7 @@ impl Engine {
             }
             Command::SeekCue { cue, time } => {
                 self.need_cue(cue)?;
+                self.no_jumps_in_live()?;
                 self.remember_jump(cue, time);
                 let running = self.insts.iter().any(|i| i.cue == cue && i.started);
                 if running {
@@ -3107,12 +3122,13 @@ impl Engine {
             }
             Command::JumpToMarker { cue, marker } => {
                 self.need_cue(cue)?;
+                self.no_jumps_in_live()?;
                 let Some(CueKind::Audio(a)) = self.show.cue(cue).map(|c| &c.kind) else {
                     return Err("not an audio cue".into());
                 };
                 let m = a.markers.get(marker).ok_or("no such marker")?;
-                let time = (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0))
-                    .max(0.0);
+                let time =
+                    (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0)).max(0.0);
                 self.remember_jump(cue, time);
                 let running = self.insts.iter().any(|i| i.cue == cue && i.started);
                 if running {
@@ -3122,13 +3138,18 @@ impl Engine {
                 if running {
                     self.trigger(cue, t, Trig::default());
                 } else if let Some((list, _)) = self.show.find(cue) {
-                    if self.show.list(list).is_some_and(|l| l.step_index(cue).is_some()) {
+                    if self
+                        .show
+                        .list(list)
+                        .is_some_and(|l| l.step_index(cue).is_some())
+                    {
                         self.set_playhead(list, Some(cue), t);
                     }
                 }
                 Ok(())
             }
             Command::Nudge { cue, seconds } => {
+                self.no_jumps_in_live()?;
                 let cue = cue
                     .or_else(|| self.rehearsal_cue())
                     .ok_or("no audio cue is playing")?;
@@ -3140,6 +3161,7 @@ impl Engine {
                 Ok(())
             }
             Command::Again { cue } => {
+                self.no_jumps_in_live()?;
                 let cue = cue
                     .or_else(|| self.rehearsal_cue())
                     .or(self.last_jumped)
@@ -3150,7 +3172,8 @@ impl Engine {
                     self.seek_running(cue, time, t);
                 } else {
                     self.load_cue(cue, time, t);
-                    self.trigger(cue, t, Trig::default());
+                    self.trigger(cue, t, Trig::default())
+                        .ok_or("the cue cannot start here")?;
                 }
                 Ok(())
             }
@@ -3363,7 +3386,8 @@ impl Engine {
         self.paused_all = pause;
         // In rehearsal the timecode (and so the click) always pauses with the show.
         let follows_pause = self.transport_coupled()
-            || (self.chase.is_none() && (self.show.timecode.pause_with_transport || self.rehearsal));
+            || (self.chase.is_none()
+                && (self.show.timecode.pause_with_transport || self.rehearsal));
         if follows_pause {
             if pause && self.tc.running {
                 self.tc_action(&TcAction::Pause, t);

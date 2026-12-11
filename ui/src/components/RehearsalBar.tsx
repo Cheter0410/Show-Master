@@ -45,7 +45,7 @@ export function RehearsalBar() {
         <button className="btn" onClick={() => void run({ cmd: "again" })} title="Play again from where you last jumped to, or from the start" data-testid="again">
           Again
         </button>
-        <button className="btn" disabled={!playing} onClick={() => nudge(-1e9)} title="Play the song from its start">
+        <button className="btn" disabled={!playing} onClick={() => current != null && void run({ cmd: "seek_cue", cue: current, time: 0 })} title="Play the song from its start">
           From start
         </button>
       </span>

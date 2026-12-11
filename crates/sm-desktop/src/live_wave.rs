@@ -81,11 +81,21 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     let inner = rect.shrink(8.0);
     let ui = &mut child(ui, inner, "live_wave");
     let painter = ui.painter_at(inner);
-    let muted = if hc { Color32::from_gray(220) } else { theme::MUTED };
+    let muted = if hc {
+        Color32::from_gray(220)
+    } else {
+        theme::MUTED
+    };
     // For screen readers (and tests): what the strip shows.
     let say = |ui: &mut egui::Ui, text: String| {
-        let r = ui.interact(inner, ui.scope_id().with("live_wave_info"), egui::Sense::hover());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Waveform: {text}")));
+        let r = ui.interact(
+            inner,
+            ui.scope_id().with("live_wave_info"),
+            egui::Sense::hover(),
+        );
+        r.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Waveform: {text}"))
+        });
     };
     let Some(sh) = pick(app) else {
         say(ui, "nothing".into());
@@ -157,11 +167,26 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         if l.end <= start || l.start >= end {
             continue;
         }
-        let band = Rect::from_min_max(pos2(x_of(l.start), wave.top()), pos2(x_of(l.end), wave.bottom()));
+        let band = Rect::from_min_max(
+            pos2(x_of(l.start), wave.top()),
+            pos2(x_of(l.end), wave.bottom()),
+        );
         let live = sh.looping.as_ref().is_some_and(|(n, _)| *n == l.label(i));
-        painter.rect_filled(band, 0.0, theme::LOADED.gamma_multiply(if live { 0.16 } else { 0.08 }));
-        painter.vline(band.left(), wave.y_range(), Stroke::new(1.0, theme::LOADED.gamma_multiply(0.6)));
-        painter.vline(band.right(), wave.y_range(), Stroke::new(1.0, theme::LOADED.gamma_multiply(0.6)));
+        painter.rect_filled(
+            band,
+            0.0,
+            theme::LOADED.gamma_multiply(if live { 0.16 } else { 0.08 }),
+        );
+        painter.vline(
+            band.left(),
+            wave.y_range(),
+            Stroke::new(1.0, theme::LOADED.gamma_multiply(0.6)),
+        );
+        painter.vline(
+            band.right(),
+            wave.y_range(),
+            Stroke::new(1.0, theme::LOADED.gamma_multiply(0.6)),
+        );
         painter.text(
             band.left_bottom() + vec2(3.0, -2.0),
             Align2::LEFT_BOTTOM,
@@ -181,9 +206,15 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
             let bucket = |t: f64| ((t / duration) * n as f64).max(0.0) as usize;
             let played = sh.pos.filter(|_| sh.playing).map(x_of);
             let (on, off) = if sh.playing {
-                (theme::RUNNING, Color32::from_gray(if hc { 150 } else { 105 }))
+                (
+                    theme::RUNNING,
+                    Color32::from_gray(if hc { 150 } else { 105 }),
+                )
             } else {
-                (theme::RUNNING.gamma_multiply(0.55), Color32::from_gray(if hc { 130 } else { 80 }))
+                (
+                    theme::RUNNING.gamma_multiply(0.55),
+                    Color32::from_gray(if hc { 130 } else { 80 }),
+                )
             };
             let mut mesh = Mesh::default();
             for px in 0..cols {
@@ -204,13 +235,23 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
                     Some(_) => off,
                     None => on,
                 };
-                mesh.add_colored_rect(Rect::from_min_max(pos2(x, top), pos2(x + 1.0, bottom)), color);
+                mesh.add_colored_rect(
+                    Rect::from_min_max(pos2(x, top), pos2(x + 1.0, bottom)),
+                    color,
+                );
             }
             painter.add(Shape::mesh(mesh));
         }
         WaveView::Loading => {
-            painter.text(wave.center(), Align2::CENTER_CENTER, "loading waveform…", FontId::proportional(12.0), muted);
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            painter.text(
+                wave.center(),
+                Align2::CENTER_CENTER,
+                "loading waveform…",
+                FontId::proportional(12.0),
+                muted,
+            );
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
         }
         WaveView::Failed(e) => {
             painter.text(
@@ -226,11 +267,19 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     // Playhead.
     if let Some(p) = sh.pos {
         let x = x_of(p);
-        let color = if sh.playing { Color32::WHITE } else { theme::LOADED };
+        let color = if sh.playing {
+            Color32::WHITE
+        } else {
+            theme::LOADED
+        };
         painter.vline(x, wave.y_range(), Stroke::new(1.5, color));
         if !sh.playing {
             painter.add(Shape::convex_polygon(
-                vec![pos2(x - 5.0, wave.top()), pos2(x + 5.0, wave.top()), pos2(x, wave.top() + 7.0)],
+                vec![
+                    pos2(x - 5.0, wave.top()),
+                    pos2(x + 5.0, wave.top()),
+                    pos2(x, wave.top() + 7.0),
+                ],
                 color,
                 Stroke::NONE,
             ));

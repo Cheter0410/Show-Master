@@ -316,3 +316,4 @@ revidieren lassen.
 - Marker (`AudioCue.markers`, Dateizeit) mit Vorlauf in Sekunden (`settings.preroll`), nicht in Takten: Show Master kennt kein Tempo.
 - Rehearsal ist doch ein eigener Modus (EDIT · REHEARSAL · LIVE), nicht ein Schalter im Edit-Modus (ersetzt die Zeile oben): Ansicht wie Live, nur Schnellbearbeitungen (`is_quick_edit`, dazu Marker und Notizen), Wechsel aus Rehearsal nie mit Rückfrage. Pause nimmt im Probe-Modus den Timecode immer mit.
 - Probe-Notizen liegen in der Show (`rehearsal_notes`), damit sie mit der Show gespeichert und rückgängig gemacht werden; Zeit, Cue und Position füllt der Server aus.
+- Im Live-Modus keine Sprünge in Songs (Seek, Marker, ±s, Again), gesperrt in der Engine, damit es auch für Tablet, OSC und MIDI gilt. Loops und ihr sofortiger Ausstieg bleiben erlaubt (Überblendung mindestens 50 ms).

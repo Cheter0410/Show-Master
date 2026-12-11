@@ -443,13 +443,12 @@ fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
                 } else {
                     l.name.clone()
                 };
-                let resp = tab(ui, on, &title, &format!("Cue list {}", l.name)).on_hover_text(
-                    if l.test {
+                let resp =
+                    tab(ui, on, &title, &format!("Cue list {}", l.name)).on_hover_text(if l.test {
                         "Test list: not in Live · click to show · right-click for more"
                     } else {
                         "Click to show this list · right-click to rename or delete"
-                    },
-                );
+                    });
                 if resp.clicked() && !on {
                     out.push(Out::ShowList(l.id));
                 }

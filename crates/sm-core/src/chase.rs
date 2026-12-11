@@ -276,7 +276,10 @@ impl Chaser {
         let slope = sxy / sxx;
         // Late arrivals lie below the line (fewer frames than due at their
         // sample): move it up onto the earliest arrivals.
-        let mut above: Vec<f64> = pts.iter().map(|(x, y)| y - (my + slope * (x - mx))).collect();
+        let mut above: Vec<f64> = pts
+            .iter()
+            .map(|(x, y)| y - (my + slope * (x - mx)))
+            .collect();
         above.sort_by(|a, b| b.total_cmp(a));
         let k = ((above.len() as f64 * EARLY_SHARE).ceil() as usize).clamp(1, above.len());
         let lift = above.iter().take(k).sum::<f64>() / k as f64;
@@ -668,7 +671,10 @@ mod varispeed_tests {
     fn follows_a_source_running_two_percent_fast_within_milliseconds() {
         let (c, worst) = run(1.02, 40, 400);
         assert_eq!(c.status(), TcStatus::Locked);
-        assert!(worst < FINE_SECS * 25.0 + 0.05, "worst error {worst:.3} frames");
+        assert!(
+            worst < FINE_SECS * 25.0 + 0.05,
+            "worst error {worst:.3} frames"
+        );
         let speed = c.speed().unwrap();
         assert!((speed - 1.02).abs() < 0.002, "speed {speed}");
         let (c, worst) = run(0.97, 40, 400);
@@ -681,9 +687,9 @@ mod varispeed_tests {
     fn late(i: u64, max: u64) -> u64 {
         let r = (i.wrapping_mul(2_654_435_761) >> 7) % 1000;
         match r {
-            0..=599 => r * max / 6000,       // 0 .. 10 % of max
+            0..=599 => r * max / 6000,           // 0 .. 10 % of max
             600..=939 => (r - 600) * max / 1000, // up to a third
-            _ => max * (r - 900) / 100,      // the odd very late one
+            _ => max * (r - 900) / 100,          // the odd very late one
         }
         .min(max)
     }
@@ -720,7 +726,10 @@ mod varispeed_tests {
             let true_at = 10_000.0 + i as f64 * len;
             let at = true_at as u64 + late(i, 960);
             if matches!(
-                c.observe(TcObservation { frame: 1000 + i, at }),
+                c.observe(TcObservation {
+                    frame: 1000 + i,
+                    at
+                }),
                 ChaseStep::Reanchor(..)
             ) {
                 reanchors += 1;
