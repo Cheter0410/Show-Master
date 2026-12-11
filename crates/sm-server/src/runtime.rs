@@ -45,6 +45,11 @@ pub enum SysCommand {
         force: bool,
     },
     RunPreflight,
+    /// Rehearsal, a switch of Edit mode: the timecode follows jumps in audio
+    /// cues. Going Live switches it off.
+    SetRehearsal {
+        on: bool,
+    },
     NewShow {
         #[serde(default)]
         force: bool,
@@ -163,7 +168,9 @@ impl AnyCommand {
             AnyCommand::Sys(SysCommand::SetNotes { .. } | SysCommand::ResetClip) => Role::Control,
             // The tablet: quick cue edits, Edit/Live and saving to the show's own file.
             AnyCommand::Edit(c) if c.is_quick_edit() => Role::Control,
-            AnyCommand::Sys(SysCommand::SetMode { .. } | SysCommand::RunPreflight) => Role::Control,
+            AnyCommand::Sys(
+                SysCommand::SetMode { .. } | SysCommand::SetRehearsal { .. } | SysCommand::RunPreflight,
+            ) => Role::Control,
             AnyCommand::Sys(SysCommand::SaveShow {
                 path: None,
                 folder: false,
@@ -948,7 +955,10 @@ impl Runtime {
         self.pump();
         let rate_changed = self.io.reopen_audio(&self.doc.show);
         if rate_changed {
+            let rehearsal = self.engine.rehearsal();
             self.engine = Engine::new(self.doc.show.clone(), self.io.sample_rate());
+            self.engine.set_rehearsal(rehearsal);
+            self.engine.set_live(self.mode == Mode::Live);
         }
         self.update_lookahead();
         let status = self.io.audio_status();
@@ -1107,8 +1117,11 @@ impl Runtime {
             return;
         }
         let show = serde_json::to_value(&self.doc.show).unwrap_or(Value::Null);
+        // "rehearsal" is Edit with rehearsal on (older backups take it as Edit).
         let mode = if self.mode == Mode::Live {
             "live"
+        } else if self.engine.rehearsal() {
+            "rehearsal"
         } else {
             "edit"
         };
@@ -1160,6 +1173,10 @@ impl Runtime {
                 if mode != self.mode {
                     self.sys(SysCommand::SetMode { mode, force: true })?;
                 }
+                let on = msg["mode"] == "rehearsal";
+                if on != self.engine.rehearsal() {
+                    self.sys(SysCommand::SetRehearsal { on })?;
+                }
                 // Logins of the main's tablets work here too (failover).
                 if let Some(s) = msg["auth"]["sessions"].as_object() {
                     if let Ok(mut mine) = self.handle.sessions.lock() {
@@ -1207,6 +1224,9 @@ impl Runtime {
                     Mode::Live => {
                         self.run_preflight();
                         self.mode = Mode::Live;
+                        self.engine.set_rehearsal(false);
+                        self.engine.set_live(true);
+                        self.pump();
                         let errors = self
                             .preflight
                             .iter()
@@ -1225,8 +1245,22 @@ impl Runtime {
                             return Err("cues_running".into());
                         }
                         self.mode = Mode::Edit;
+                        self.engine.set_live(false);
                         self.note("info", "EDIT mode".into());
                     }
+                }
+                Ok(Value::Null)
+            }
+            SysCommand::SetRehearsal { on } => {
+                if on && self.mode == Mode::Live {
+                    return Err("rehearsal is a switch of Edit mode".into());
+                }
+                if on != self.engine.rehearsal() {
+                    self.engine.set_rehearsal(on);
+                    self.note(
+                        "info",
+                        if on { "REHEARSAL on" } else { "REHEARSAL off" }.into(),
+                    );
                 }
                 Ok(Value::Null)
             }
@@ -1591,6 +1625,7 @@ impl Runtime {
             "version": VERSION,
             "log_file": self.log_file,
             "mode": self.mode,
+            "rehearsal": self.engine.rehearsal(),
             "show": self.doc.show,
             "show_path": self.doc.path,
             "dirty": self.doc.dirty,

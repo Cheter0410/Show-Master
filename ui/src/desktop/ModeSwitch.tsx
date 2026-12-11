@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { confirmLive, forceEdit, getModeDialog, requestMode, setModeDialog, subscribeModeDialog } from "../commands";
+import { confirmLive, forceEdit, getModeDialog, requestMode, run, setModeDialog, subscribeModeDialog } from "../commands";
 import { Confirm, Modal } from "../components/Modal";
 import { IconError, IconInfo, IconWarn } from "../components/icons";
 import { cueLabel, findCue } from "../cues";
@@ -16,6 +16,35 @@ export function ModeSwitch() {
       <button role="radio" aria-checked={mode === "live"} className={mode === "live" ? "on live" : ""} data-testid="mode-live" onClick={() => void requestMode("live")}>
         LIVE
       </button>
+    </div>
+  );
+}
+
+/** Rehearsal, a switch of Edit mode: the timecode follows jumps in audio cues. */
+export function RehearsalSwitch() {
+  const mode = useApp((s) => s.doc?.mode ?? "edit");
+  const on = useApp((s) => s.doc?.rehearsal ?? false);
+  if (mode === "live") return null;
+  return (
+    <button
+      className={`btn rehearsal-switch${on ? " on" : ""}`}
+      aria-pressed={on}
+      data-testid="rehearsal"
+      title="Rehearsal (part of Edit): jumps in audio cues and markers move the timecode with them. Going Live switches it off."
+      onClick={() => void run({ cmd: "set_rehearsal", on: !on })}
+    >
+      REHEARSAL
+    </button>
+  );
+}
+
+/** A band across the top while rehearsal is on, so nobody takes it for the show. */
+export function RehearsalBanner() {
+  const on = useApp((s) => s.doc?.mode !== "live" && (s.doc?.rehearsal ?? false));
+  if (!on) return null;
+  return (
+    <div className="rehearsal-banner" role="status" data-testid="rehearsal-banner">
+      REHEARSAL – timecode follows jumps in audio cues
     </div>
   );
 }

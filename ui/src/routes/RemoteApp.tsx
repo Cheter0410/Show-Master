@@ -6,7 +6,7 @@ import { CueList } from "../components/CueList";
 import { MasterFader, Meters } from "../components/Meters";
 import { NextPanel } from "../components/NextPanel";
 import { QuickEdit } from "../components/QuickEdit";
-import { ModeDialogs, ModeSwitch } from "../desktop/ModeSwitch";
+import { ModeDialogs, ModeSwitch, RehearsalBanner, RehearsalSwitch } from "../desktop/ModeSwitch";
 import { ConnDot, Notes } from "../components/Panels";
 import { TimecodePanel } from "../components/TimecodePanel";
 import { Transport } from "../components/Transport";
@@ -64,6 +64,7 @@ export function RemoteApp() {
           {dirty ? "Save" : "Saved"}
         </button>
         <ModeSwitch />
+        <RehearsalSwitch />
         <a className="btn ghost r-switch" href="/view" data-testid="to-view" title="Back to the read-only view">
           View
         </a>
@@ -71,6 +72,7 @@ export function RemoteApp() {
           Clocks {folded ? <IconChevronDown size={14} /> : <IconUp size={14} />}
         </button>
       </header>
+      <RehearsalBanner />
       <div className={`r-clocks${folded ? " folded" : ""}`}>
         <Clocks canControl={false} compact />
       </div>

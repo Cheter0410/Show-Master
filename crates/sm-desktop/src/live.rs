@@ -276,10 +276,18 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     // Header: list tabs, state, follow toggle.
     ui.horizontal(|ui| {
         ui.set_height(28.0);
-        let lists = &app.client.state.show.cue_lists;
+        // Test lists are not part of Live.
+        let lists: Vec<_> = app
+            .client
+            .state
+            .show
+            .cue_lists
+            .iter()
+            .filter(|l| !l.test)
+            .collect();
         let mut chosen = None;
         if lists.len() > 1 {
-            for l in lists {
+            for l in &lists {
                 let on = Some(l.id) == list;
                 if ui
                     .selectable_label(on, RichText::new(&l.name).size(15.0).strong())

@@ -29,6 +29,14 @@ pub(super) fn general_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                 }
             }
         });
+        row(ui, "Marker pre-roll", |ui| {
+            if let Some(v) =
+                num_field(ui, &mut st.drafts, "preroll", set.preroll, 0.0, 60.0, 70.0)
+            {
+                st.update_settings(json!({ "preroll": v }));
+            }
+            unit(ui, "s - a jump to a marker starts this much before it");
+        });
     });
 
     heading(ui, "Safety");

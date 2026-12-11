@@ -21,6 +21,8 @@ pub struct UiState {
     /// The log file the running program writes.
     pub log_file: Option<String>,
     pub mode: Mode,
+    /// Rehearsal (a switch of Edit mode): the timecode follows jumps in audio cues.
+    pub rehearsal: bool,
     pub show: Show,
     pub show_path: Option<String>,
     pub dirty: bool,

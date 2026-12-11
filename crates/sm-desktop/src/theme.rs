@@ -19,6 +19,7 @@ pub const GO: Color32 = Color32::from_rgb(22, 163, 74);
 pub const PANIC: Color32 = Color32::from_rgb(185, 28, 28);
 pub const LIVE: Color32 = Color32::from_rgb(220, 38, 38);
 pub const EDIT: Color32 = Color32::from_rgb(37, 99, 235);
+pub const REHEARSAL: Color32 = Color32::from_rgb(245, 158, 11);
 
 /// Cue colour names used in the show file -> swatch.
 pub fn cue_color(name: &str) -> Option<Color32> {

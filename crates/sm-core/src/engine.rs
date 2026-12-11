@@ -81,6 +81,13 @@ pub enum Command {
         cue: CueId,
         time: f64,
     },
+    /// Jump to marker `marker` (index) of an audio cue, the show's pre-roll
+    /// before it: a playing cue continues from there, a stopped one is loaded
+    /// there and gets the playhead, so the next GO starts it there.
+    JumpToMarker {
+        cue: CueId,
+        marker: usize,
+    },
     PauseCue {
         cue: CueId,
     },
@@ -643,6 +650,11 @@ pub struct Engine {
     /// Settings the chaser was built from.
     chase_key: Option<ChaseKey>,
     rng: u64,
+    /// Rehearsal (a switch of Edit mode): the timecode generator follows the
+    /// audio cues that are started or moved by hand.
+    rehearsal: bool,
+    /// Live mode: test lists are out of reach.
+    live: bool,
     actions: Vec<Action>,
     events: Vec<Event>,
 }
@@ -679,6 +691,8 @@ impl Engine {
             chase: None,
             chase_key: None,
             rng: 0x9E37_79B9_7F4A_7C15,
+            rehearsal: false,
+            live: false,
             actions: Vec::new(),
             events: Vec::new(),
         };
@@ -701,6 +715,39 @@ impl Engine {
 
     pub fn sample_rate(&self) -> u32 {
         self.sr
+    }
+
+    /// Rehearsal: a running timecode follows the audio cues started or
+    /// moved by hand (see [`Self::tc_origin`]).
+    pub fn set_rehearsal(&mut self, on: bool) {
+        self.rehearsal = on;
+    }
+
+    pub fn rehearsal(&self) -> bool {
+        self.rehearsal
+    }
+
+    /// Live mode: test lists are hidden; their cues stop and cannot start.
+    pub fn set_live(&mut self, live: bool) {
+        self.live = live;
+        if live {
+            let t = self.now;
+            let test: Vec<u64> = self
+                .insts
+                .iter()
+                .filter(|i| i.parent.is_none() && !self.reachable(i.list))
+                .map(|i| i.id)
+                .collect();
+            for id in test {
+                self.stop_inst(id, t, self.fr(0.05), false, true);
+            }
+        }
+        self.rebuild_tc_triggers();
+    }
+
+    /// Whether cues of `list` may start (test lists: not in Live).
+    fn reachable(&self, list: ListId) -> bool {
+        !self.live || !self.show.list(list).is_some_and(|l| l.test)
     }
 
     /// Seed for random groups (tests use this for reproducibility).
@@ -803,8 +850,13 @@ impl Engine {
     }
 
     fn default_list(&self, list: Option<ListId>) -> Option<ListId> {
-        list.filter(|l| self.show.list(*l).is_some())
-            .or_else(|| self.show.cue_lists.first().map(|l| l.id))
+        list.filter(|l| self.show.list(*l).is_some()).or_else(|| {
+            self.show
+                .cue_lists
+                .iter()
+                .find(|l| self.reachable(l.id))
+                .map(|l| l.id)
+        })
     }
 
     // ------------------------------------------------------------------
@@ -900,6 +952,16 @@ impl Engine {
                 return None;
             }
         };
+        if !self.reachable(list) {
+            let number = cue.number.clone();
+            self.emit(
+                t,
+                EventKind::Info {
+                    message: format!("cue {number} is in a test list - not in Live mode"),
+                },
+            );
+            return None;
+        }
         if self.is_active(cue_id) {
             let number = cue.number.clone();
             self.emit(
@@ -992,6 +1054,15 @@ impl Engine {
                     self.insts[ix].action_done = true;
                 } else if let Some(cue) = self.show.cue(cue_id).cloned() {
                     self.emit(t, EventKind::CueStarted { cue: cue_id });
+                    if self.rehearsal
+                        && !self.insts[ix].from_tc
+                        && matches!(cue.kind, CueKind::Audio(_))
+                    {
+                        let off = self.insts[ix]
+                            .local_at(t)
+                            .saturating_sub(self.insts[ix].pre);
+                        self.rehearse_tc(cue_id, off, t);
+                    }
                     self.start_action(id, &cue, t);
                 }
             }
@@ -2244,6 +2315,9 @@ impl Engine {
         let rate = self.show.timecode.rate;
         let mut v = Vec::new();
         for l in &self.show.cue_lists {
+            if self.live && l.test {
+                continue;
+            }
             for c in &l.cues {
                 if let (Some(tc), true) = (c.tc_trigger, c.armed) {
                     v.push((tc.to_frame_number(rate), c.id, l.id));
@@ -2392,6 +2466,104 @@ impl Engine {
         if jump && new.running {
             self.tc_jump(pos, new.anchor_frame, was_running, t);
         }
+    }
+
+    /// Samples from 00:00:00:00 to the start of timecode frame `frame`.
+    fn tc_samples(&self, frame: u64, rate: sm_timecode::FrameRate) -> u64 {
+        let (num, den) = rate.rational();
+        (u128::from(frame) * u128::from(self.sr) * u128::from(den) / u128::from(num)) as u64
+    }
+
+    /// Where the timecode is (samples from 00:00:00:00) when cue `cue`'s
+    /// action begins, worked out from the show: its own timecode trigger, or a
+    /// timecode cue (start / relocate) or timecode-triggered cue before it in
+    /// its list that leads to it through auto-continue / auto-follow.
+    pub fn tc_origin(&self, cue: CueId) -> Option<u64> {
+        let rate = self.show.timecode.rate;
+        let (list, target) = self.show.find(cue)?;
+        let pre_a = self.fr(target.pre_wait);
+        if let Some(tc) = target.tc_trigger {
+            return Some(self.tc_samples(tc.to_frame_number(rate), rate) + pre_a);
+        }
+        let steps = self.show.list(list)?.steps();
+        let ix = steps.iter().position(|c| c.id == cue)?;
+        // Samples from the trigger of steps[j] to the trigger of the target.
+        let mut d = 0u64;
+        for j in (0..ix).rev().take(256) {
+            let p = steps[j];
+            let gap = match p.continue_mode {
+                ContinueMode::DoNotContinue => return None,
+                ContinueMode::AutoContinue => self.fr(p.pre_wait) + self.fr(p.post_wait),
+                ContinueMode::AutoFollow => {
+                    self.fr(p.pre_wait) + self.fr(p.action_duration()?)
+                }
+            };
+            d += gap;
+            if let Some(tc) = p.tc_trigger {
+                return Some(self.tc_samples(tc.to_frame_number(rate), rate) + d + pre_a);
+            }
+            let from = match &p.kind {
+                CueKind::Timecode(tc) if p.armed => match &tc.tc {
+                    TcAction::Start => Some(self.show.timecode.start),
+                    TcAction::StartFrom { from } => Some(*from),
+                    TcAction::Relocate { to } => Some(*to),
+                    _ => return None,
+                },
+                _ => None,
+            };
+            if let Some(from) = from {
+                // The timecode starts at p's action, `pre_p` after its trigger.
+                let at = self.tc_samples(from.to_frame_number(rate), rate) + d + pre_a;
+                return at.checked_sub(self.fr(p.pre_wait));
+            }
+        }
+        None
+    }
+
+    /// Rehearsal: audio cue `cue` plays its action offset `off` at `t` – set
+    /// the generator to the timecode that belongs there (if the show says
+    /// which, and it is not already there).
+    fn rehearse_tc(&mut self, cue: CueId, off: u64, t: u64) {
+        if !self.rehearsal || self.chase.is_some() {
+            return;
+        }
+        let Some(origin) = self.tc_origin(cue) else {
+            return;
+        };
+        let rate = self.show.timecode.rate;
+        let want = origin + off;
+        let (num, den) = rate.rational();
+        let frame =
+            (u128::from(want) * u128::from(num) / (u128::from(self.sr) * u128::from(den))) as u64;
+        let into = want - self.tc_samples(frame, rate);
+        let old = self.tc;
+        if old.running && old.rate == rate {
+            let now = self.tc_samples(old.anchor_frame, rate) + t.saturating_sub(old.anchor_sample);
+            if now.abs_diff(want) * 2 < self.tc_samples(1, rate).max(1) {
+                return;
+            }
+        }
+        let pos = old.frame_at(t, self.sr);
+        let new = TcTransport {
+            rate,
+            running: true,
+            anchor_sample: t.saturating_sub(into),
+            anchor_frame: frame % rate.frames_per_day(),
+        };
+        self.tc = new;
+        self.tc_next_k = 0;
+        self.tc_pos_fired = false;
+        self.tc_paused_by_transport = false;
+        self.actions.push(Action::Timecode(new));
+        let position = Timecode::from_frame_number(new.anchor_frame, rate).format(rate);
+        self.emit(
+            t,
+            EventKind::Timecode {
+                action: "rehearsal".into(),
+                position,
+            },
+        );
+        self.tc_jump(pos, new.anchor_frame, old.running, t);
     }
 
     fn tc_jump(&mut self, old: u64, new: u64, was_running: bool, t: u64) {
@@ -2843,6 +3015,9 @@ impl Engine {
             }
             Command::StartCue { cue } => {
                 self.need_cue(cue)?;
+                if self.show.find(cue).is_some_and(|(l, _)| !self.reachable(l)) {
+                    return Err("the cue is in a test list - not in Live mode".into());
+                }
                 self.trigger(cue, t, Trig::default())
                     .map(|_| ())
                     .ok_or_else(|| "cue is already running".to_string())
@@ -2862,6 +3037,28 @@ impl Engine {
                 self.load_cue(cue, time.max(0.0), t);
                 if running {
                     self.trigger(cue, t, Trig::default());
+                }
+                Ok(())
+            }
+            Command::JumpToMarker { cue, marker } => {
+                self.need_cue(cue)?;
+                let Some(CueKind::Audio(a)) = self.show.cue(cue).map(|c| &c.kind) else {
+                    return Err("not an audio cue".into());
+                };
+                let m = a.markers.get(marker).ok_or("no such marker")?;
+                let time = (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0))
+                    .max(0.0);
+                let running = self.insts.iter().any(|i| i.cue == cue && i.started);
+                if running {
+                    self.stop_cue(cue, t, self.fr(0.01));
+                }
+                self.load_cue(cue, time, t);
+                if running {
+                    self.trigger(cue, t, Trig::default());
+                } else if let Some((list, _)) = self.show.find(cue) {
+                    if self.show.list(list).is_some_and(|l| l.step_index(cue).is_some()) {
+                        self.set_playhead(list, Some(cue), t);
+                    }
                 }
                 Ok(())
             }
@@ -2977,6 +3174,9 @@ impl Engine {
 
     fn go(&mut self, list: Option<ListId>, t: u64) -> Result<(), String> {
         let list = self.default_list(list).ok_or("no cue list")?;
+        if !self.reachable(list) {
+            return Err("test lists are not available in Live mode".into());
+        }
         let debounce = self.fr(f64::from(self.show.settings.go_debounce_ms) / 1000.0);
         if let Some(last) = self.last_go {
             if t.saturating_sub(last) < debounce {

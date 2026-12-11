@@ -1668,3 +1668,186 @@ fn loops_are_ordered_and_cannot_overlap() {
     // 19 s plus one more pass of each: 2 + 4 + 2.
     assert_eq!(fixed.duration(), Some(27.0));
 }
+
+// ---------------------------------------------------------------------------
+// Rehearsal
+// ---------------------------------------------------------------------------
+
+/// Q1 starts the timecode at 01:00:00:00 and continues 2 s later into the song.
+fn rehearsal_show() -> (Engine, CueId, CueId) {
+    let mut b = B::new();
+    b.0.timecode.rate = FrameRate::F25;
+    let tc = b.with(
+        CueKind::Timecode(TimecodeCue {
+            tc: TcAction::StartFrom {
+                from: Timecode::new(1, 0, 0, 0),
+            },
+        }),
+        |c| {
+            c.continue_mode = ContinueMode::AutoContinue;
+            c.post_wait = 2.0;
+        },
+    );
+    let song = b.with(
+        CueKind::Audio(AudioCue {
+            file: "song.wav".into(),
+            file_duration: Some(300.0),
+            start: 1.0,
+            markers: vec![
+                Marker {
+                    name: "Verse".into(),
+                    time: 31.0,
+                },
+                Marker {
+                    name: "Bridge".into(),
+                    time: 121.0,
+                },
+            ],
+            ..AudioCue::default()
+        }),
+        |c| c.pre_wait = 0.5,
+    );
+    (b.engine(), tc, song)
+}
+
+fn tc_moves(actions: &[Action]) -> Vec<sm_core::timecode::TcTransport> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Timecode(t) => Some(*t),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_timecode_of_a_cue_is_worked_out_from_the_show() {
+    let (e, tc, song) = rehearsal_show();
+    // 01:00:00:00 at the timecode cue's action, the song's action 2.5 s later.
+    let hour = 3600 * SR as u64;
+    assert_eq!(e.tc_origin(song), Some(hour + 5 * SR as u64 / 2));
+    assert_eq!(e.tc_origin(tc), None);
+    // A song triggered by timecode: its trigger plus its pre-wait.
+    let (e, _, _, late) = tc_show(TcJumpPolicy::Skip);
+    assert_eq!(e.tc_origin(late), Some(hour + 30 * SR as u64));
+}
+
+#[test]
+fn in_rehearsal_the_timecode_follows_a_jump_in_the_song() {
+    let (mut e, _, song) = rehearsal_show();
+    e.set_rehearsal(true);
+    e.advance(1000);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(1000 + 10 * SR as u64);
+    assert_eq!(e.snapshot().tc_position, "01:00:10:00");
+    e.drain_actions();
+    // Jump to the bridge (file 121 s = 120 s into the action): 01:02:02:12.
+    e.command(Command::JumpToMarker {
+        cue: song,
+        marker: 1,
+    })
+    .unwrap();
+    let t = 1000 + 10 * SR as u64;
+    e.advance(t);
+    let moves = tc_moves(&e.drain_actions());
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    let want = 3600 * SR as u64 + 5 * SR as u64 / 2 + 120 * SR as u64;
+    let m = moves[0];
+    let frame_start = m.anchor_frame * 1920;
+    assert_eq!(frame_start + (t - m.anchor_sample), want, "sample exact");
+    e.advance(t + SR as u64);
+    assert_eq!(e.snapshot().tc_position, "01:02:03:12");
+    // A pre-roll of 4 s: the verse (30 s in) is jumped to at 26 s.
+    let mut show = e.show().clone();
+    show.settings.preroll = 4.0;
+    e.set_show(show);
+    e.drain_actions();
+    e.command(Command::JumpToMarker {
+        cue: song,
+        marker: 0,
+    })
+    .unwrap();
+    e.advance(t + 2 * SR as u64);
+    assert_eq!(e.snapshot().tc_position, "01:00:29:12");
+}
+
+#[test]
+fn without_rehearsal_the_timecode_stays() {
+    let (mut e, _, song) = rehearsal_show();
+    e.advance(1000);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(1000 + 10 * SR as u64);
+    e.drain_actions();
+    e.command(Command::JumpToMarker {
+        cue: song,
+        marker: 1,
+    })
+    .unwrap();
+    e.advance(1000 + 11 * SR as u64);
+    assert!(tc_moves(&e.drain_actions()).is_empty());
+    assert_eq!(e.snapshot().tc_position, "01:00:11:00");
+}
+
+#[test]
+fn in_rehearsal_a_song_started_at_a_marker_brings_its_timecode() {
+    let (mut e, _, song) = rehearsal_show();
+    e.set_rehearsal(true);
+    e.advance(1000);
+    // Stopped: the marker loads the song and puts the playhead on it.
+    e.command(Command::JumpToMarker {
+        cue: song,
+        marker: 1,
+    })
+    .unwrap();
+    assert_eq!(playhead(&e), Some(song));
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(1000 + SR as u64);
+    assert_eq!(e.snapshot().tc_position, "01:02:03:12");
+    // The song is played on from the start through its timecode cue: the
+    // timecode is already right there, so it is not touched.
+    let (mut e, _, _) = rehearsal_show();
+    e.set_rehearsal(true);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(5 * SR as u64);
+    let moves = tc_moves(&e.drain_actions());
+    assert_eq!(moves.len(), 1, "only the timecode cue: {moves:?}");
+}
+
+#[test]
+fn test_lists_are_out_of_reach_in_live() {
+    let mut b = B::new();
+    let main = b.cue(audio(10.0));
+    let id = b.0.alloc_id();
+    let tone = b.0.alloc_id();
+    b.0.cue_lists.push(CueList {
+        id,
+        name: "Tests".into(),
+        test: true,
+        cues: vec![Cue {
+            id: tone,
+            number: "T1".into(),
+            kind: audio(60.0),
+            ..Cue::default()
+        }],
+        ..CueList::default()
+    });
+    let mut e = b.engine();
+    e.command(Command::StartCue { cue: tone }).unwrap();
+    e.advance(SR as u64);
+    assert!(e.snapshot().active.iter().any(|a| a.cue == tone));
+    // Live: the test tone stops, cannot start again, GO goes to the main list.
+    e.set_live(true);
+    e.advance(2 * SR as u64);
+    assert!(!e.snapshot().active.iter().any(|a| a.cue == tone));
+    assert!(e.command(Command::StartCue { cue: tone }).is_err());
+    assert!(e.command(Command::Go { list: Some(id) }).is_err());
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(3 * SR as u64);
+    let active: Vec<CueId> = e.snapshot().active.iter().map(|a| a.cue).collect();
+    assert_eq!(active, vec![main]);
+    // Back in Edit it plays again.
+    e.set_live(false);
+    e.command(Command::StartCue { cue: tone }).unwrap();
+    e.advance(4 * SR as u64);
+    assert!(e.snapshot().active.iter().any(|a| a.cue == tone));
+}

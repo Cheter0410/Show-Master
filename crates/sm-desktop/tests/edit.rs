@@ -775,3 +775,49 @@ fn waveform_zoom_in_and_out() {
         "whole file again"
     );
 }
+
+/// Rehearsal: the switch next to EDIT / LIVE, the band, and a marker jump
+/// from the inspector.
+#[test]
+fn rehearsal_switch_and_marker_jump() {
+    use sm_core::model::{AudioCue, Cue, CueKind, Marker, Show};
+    let mut show = Show::default();
+    let id = show.alloc_id();
+    show.cue_lists[0].cues.push(Cue {
+        id,
+        number: "1".into(),
+        name: "Song".into(),
+        kind: CueKind::Audio(AudioCue {
+            file: "song.wav".into(),
+            file_duration: Some(240.0),
+            markers: vec![
+                Marker {
+                    name: "Verse".into(),
+                    time: 30.0,
+                },
+                Marker {
+                    name: "Bridge".into(),
+                    time: 120.0,
+                },
+            ],
+            ..AudioCue::default()
+        }),
+        ..Cue::default()
+    });
+    show.settings.preroll = 2.0;
+    let env = Env::start(show);
+    let mut h = harness(&env);
+    h.get_by_label("REHEARSAL").click();
+    env.wait(&mut h, "rehearsal on", |s| s["rehearsal"] == true);
+    h.get_by_label(" REHEARSAL ");
+    h.get_by_label("Cue 1 Song").click();
+    settle(&mut h);
+    h.get_by_label("Audio tab").click();
+    settle(&mut h);
+    h.get_by_label("Jump to marker 2").click();
+    env.wait(&mut h, "loaded at the bridge, 2 s pre-roll", |s| {
+        s["loaded"][id.to_string()].as_f64() == Some(118.0)
+    });
+    settle(&mut h);
+    common::shot(&mut h, "sm-rehearsal");
+}

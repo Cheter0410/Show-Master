@@ -166,6 +166,25 @@ const LiveRow = memo(function LiveRow(p: RowProps) {
         {st === "paused" ? <span className="tag tag-paused">PAUSED</span> : null}
         {active?.looping ? <LoopTag cue={cue} lp={active.looping} canRelease={p.canRelease} /> : null}
         {st === "loaded" ? <span className="tag tag-loaded">LOADED {formatDuration(p.loaded ?? 0, false)}</span> : null}
+        {p.canRelease && cue.kind.type === "audio" && cue.kind.markers?.length && (active || p.isPlayhead || p.selected) ? (
+          <span className="lrow-markers">
+            {cue.kind.markers.map((m, i) => (
+              <button
+                key={i}
+                type="button"
+                className="tag tag-marker"
+                data-testid="jump-marker"
+                title={`Play from ${m.name} (with the pre-roll; in rehearsal the timecode jumps with it)`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void run({ cmd: "jump_to_marker", cue: cue.id, marker: i });
+                }}
+              >
+                ▸ {m.name || `Marker ${i + 1}`}
+              </button>
+            ))}
+          </span>
+        ) : null}
         {cue.tc_trigger ? <span className="tag tag-tc num">TC {cue.tc_trigger}</span> : null}
         {st === "pre_wait" ? <span className="tag tag-wait">PRE-WAIT</span> : null}
         {st === "post_wait" ? <span className="tag tag-wait">POST-WAIT</span> : null}

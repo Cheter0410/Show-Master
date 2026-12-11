@@ -9,7 +9,7 @@ use crate::model::{Phase, Tick, UiState};
 use crate::{theme, util};
 use egui::{pos2, vec2, Color32, Id, Mesh, Rect, RichText, Sense, Shape, Stroke, Ui};
 use serde_json::{json, Value};
-use sm_core::model::{AudioCue, Crosspoint, Cue, CueKind, Loop, Show};
+use sm_core::model::{AudioCue, Crosspoint, Cue, CueKind, Loop, Marker as JumpMarker, Show};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
@@ -172,6 +172,25 @@ pub(crate) fn audio_tab(
     });
     ui.add_space(4.0);
     waveform(ui, state, tick, cue, a, edit, out);
+    if !a.markers.is_empty() {
+        // One tap per marker: in rehearsal the timecode jumps with it.
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Jump to").color(theme::MUTED));
+            for (i, m) in a.markers.iter().enumerate() {
+                if ui
+                    .button(RichText::new(m.name.as_str()).color(theme::NEXT))
+                    .accessible_name(format!("Jump to marker {}", i + 1))
+                    .on_hover_text(
+                        "Play from this marker, with the pre-roll (a stopped cue is loaded \
+                         there and gets the playhead); in rehearsal the timecode jumps with it",
+                    )
+                    .clicked()
+                {
+                    out.push(Out::Cmd(json!({ "cmd": "jump_to_marker", "cue": id, "marker": i })));
+                }
+            }
+        });
+    }
     ui.add_space(8.0);
     let grid = |id: (&str, u64)| {
         egui::Grid::new(id)
@@ -247,6 +266,7 @@ pub(crate) fn audio_tab(
             });
             ui.end_row();
             loops_rows(ui, edit, out, id, a);
+            marker_rows(ui, tick, edit, out, id, a);
         });
         ui.add_space(24.0);
         grid(("audio_b", id)).show(ui, |ui| {
@@ -566,6 +586,21 @@ fn waveform(
             if band.width() > galley.size().x + 8.0 {
                 painter.galley(band.center() - galley.size() / 2.0, galley, Color32::BLACK);
             }
+        }
+        // Markers: jump targets, a green line with the name at the top.
+        for m in &a.markers {
+            if m.time < start || m.time > end {
+                continue;
+            }
+            let x = x_of(m.time);
+            painter.vline(x, rect.y_range(), Stroke::new(1.0, theme::NEXT));
+            painter.text(
+                pos2(x + 3.0, rect.top() + 2.0),
+                egui::Align2::LEFT_TOP,
+                &m.name,
+                egui::FontId::proportional(10.0),
+                theme::NEXT,
+            );
         }
         if shown_loops.is_empty() {
             painter.text(
@@ -1162,6 +1197,101 @@ fn new_loop_name(loops: &[Loop]) -> String {
                 .any(|(i, l)| l.label(i).eq_ignore_ascii_case(n))
         })
         .unwrap_or_default()
+}
+
+/// The `markers` of an audio cue as a patch (in file order).
+fn markers_patch(mut markers: Vec<JumpMarker>) -> Value {
+    markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+    json!({ "markers": markers })
+}
+
+/// Jump targets: one tap (here, in Live, on the tablet) jumps there, with the
+/// show's pre-roll; in rehearsal the timecode jumps with it.
+fn marker_rows(
+    ui: &mut Ui,
+    tick: &Tick,
+    edit: &mut EditState,
+    out: &mut Vec<Out>,
+    id: u64,
+    a: &AudioCue,
+) {
+    label(ui, "Markers");
+    ui.horizontal(|ui| {
+        if ui
+            .button("Add marker")
+            .accessible_name("Add marker")
+            .on_hover_text(
+                "A jump target (verse, chorus, bar 33): its button under the waveform plays from there, with the \
+                 pre-roll set in Setup › General. In rehearsal the timecode jumps with it. \
+                 Added where the cue plays now, or at its start.",
+            )
+            .clicked()
+        {
+            let at = tick
+                .active(id)
+                .and_then(|t| t.file_pos)
+                .unwrap_or(a.start.max(0.0));
+            let mut markers = a.markers.clone();
+            markers.push(JumpMarker {
+                name: format!("Marker {}", markers.len() + 1),
+                time: (at * 100.0).round() / 100.0,
+            });
+            out.push(Out::Cmd(kind_patch(id, markers_patch(markers))));
+        }
+        if a.markers.is_empty() {
+            ui.label(RichText::new("none").color(theme::MUTED));
+        }
+    });
+    ui.end_row();
+    for (i, m) in a.markers.iter().enumerate() {
+        let with = {
+            let markers = a.markers.clone();
+            move |f: &dyn Fn(&mut JumpMarker)| {
+                let mut markers = markers.clone();
+                if let Some(m) = markers.get_mut(i) {
+                    f(m);
+                }
+                kind_patch(id, markers_patch(markers))
+            }
+        };
+        label(ui, &format!("{}.", i + 1));
+        ui.horizontal(|ui| {
+            let w = with.clone();
+            fields::field(
+                ui,
+                &mut edit.drafts,
+                Id::unique(("marker_name", id, i)),
+                &m.name,
+                Opts::new(&format!("Marker {} name", i + 1), 110.0),
+                out,
+                move |t| {
+                    let t = t.trim().to_string();
+                    Ok(Some(w(&|m: &mut JumpMarker| m.name = t.clone())))
+                },
+            );
+            ui.label(RichText::new("at").color(theme::MUTED));
+            let w = with.clone();
+            time_field(
+                ui,
+                edit,
+                out,
+                ("marker_time", id, i),
+                &format!("Marker {} time", i + 1),
+                m.time,
+                move |x| w(&|m: &mut JumpMarker| m.time = x),
+            );
+            if ui
+                .small_button("Remove")
+                .accessible_name(format!("Remove marker {}", i + 1))
+                .clicked()
+            {
+                let mut markers = a.markers.clone();
+                markers.remove(i);
+                out.push(Out::Cmd(kind_patch(id, markers_patch(markers))));
+            }
+        });
+        ui.end_row();
+    }
 }
 
 fn loops_rows(ui: &mut Ui, edit: &mut EditState, out: &mut Vec<Out>, id: u64, a: &AudioCue) {

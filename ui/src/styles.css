@@ -1132,3 +1132,11 @@ button.lrow-gutter:hover { box-shadow: inset 7px 0 0 var(--green-deep); }
   .quick-edit .form-label { width: 74px; }
   .qe-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Rehearsal */
+.rehearsal-switch { font-weight: 800; letter-spacing: 0.06em; }
+.rehearsal-switch.on { background: #f59e0b; border-color: #f59e0b; color: #1c1300; }
+.rehearsal-banner { background: #f59e0b; color: #1c1300; font-weight: 800; letter-spacing: 0.06em; text-align: center; padding: 3px 8px; font-size: 13px; }
+.tag-test { margin-left: 6px; color: #f59e0b; border-color: #f59e0b; }
+.lrow-markers { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tag-marker { color: var(--green); border-color: var(--green); background: transparent; cursor: pointer; min-height: 26px; }

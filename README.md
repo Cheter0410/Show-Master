@@ -101,6 +101,7 @@ Eine neue Version veröffentlichen: siehe [`docs/release-anleitung.md`](docs/rel
   gegen Doppelauslösung entprellt. Alles, was ein GO gemeinsam startet, beginnt auf demselben Sample.
 - **Cue-Typen:** Audio, Fade, MIDI (inkl. SysEx und MSC), OSC (an Pult, QLab, Resolume, Companion …), HTTP (Beamer, Steckdosen, Web-APIs), Music (Apple Music oder Spotify für Pre-/Aftershow-Musik, nur macOS), Maestro (Song der Setlist starten, GO, Stop, PANIC – per OSC an Maestro), Timecode, Control (Start/Stop/Pause/Resume/
   Load-to-Time/Arm/Disarm/GoTo/Reset), Group (parallel, Playlist, Random), Memo.
+- **Probe:** Schalter REHEARSAL im Edit-Modus – der Timecode springt mit, wenn man in Audio-Cues springt (berechnet aus der Show). Marker in Audio-Cues als Sprungziele mit Vorlauf, auch vom Tablet. Test-Listen (Testtöne, Soundcheck), die im Live-Modus ausgeblendet und gesperrt sind.
 - **Kopieren / Einfügen / Vorlagen:** Cues mit Strg/Cmd+C kopieren und in derselben oder einer anderen
   Show (auch in einem zweiten Show-Master-Fenster) mit Strg/Cmd+V einfügen; Audiopfade und Fade-/Control-
   Ziele werden mitgenommen. Rechtsklick → *Save as template* speichert Cues als Vorlage, *Insert template*

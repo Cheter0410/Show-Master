@@ -411,6 +411,14 @@ async fn full_show_flow_over_websocket() {
         .iter()
         .any(|e| e["name"] == "tone.wav"));
 
+    // --- rehearsal: a switch of Edit, the tablet may flip it -----------------
+    control
+        .cmd(json!({ "cmd": "set_rehearsal", "on": true }))
+        .await
+        .unwrap();
+    view.until("rehearsal on", |c| c.state["rehearsal"] == true)
+        .await;
+
     // --- live mode is write protected --------------------------------------
     admin
         .cmd(json!({ "cmd": "set_mode", "mode": "live" }))
@@ -432,6 +440,14 @@ async fn full_show_flow_over_websocket() {
             .unwrap_err(),
         "live_mode"
     );
+    // Going live ends the rehearsal; it does not come back on in Live.
+    admin
+        .until("rehearsal off in live", |c| c.state["rehearsal"] == false)
+        .await;
+    assert!(admin
+        .cmd(json!({ "cmd": "set_rehearsal", "on": true }))
+        .await
+        .is_err());
     assert_eq!(
         admin
             .cmd(json!({ "cmd": "new_show", "force": true }))

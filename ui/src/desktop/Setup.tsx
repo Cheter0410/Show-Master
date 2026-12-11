@@ -255,6 +255,9 @@ function TimecodeSetup({ doc }: { doc: State }) {
         {doc.show.cue_lists.map((l) => (
           <Row label={l.name} key={l.id}>
             <Select value={l.tc_jump} options={jumpOptions} onChange={(v) => void run({ cmd: "update_list", list: l.id, patch: { tc_jump: v } })} width={260} />
+            <label className="check" title="Test tones, sound check, talkback: playable in Edit and rehearsal, hidden and blocked in Live">
+              <input type="checkbox" checked={!!l.test} onChange={(e) => void run({ cmd: "update_list", list: l.id, patch: { test: e.target.checked } })} /> Test list
+            </label>
           </Row>
         ))}
       </div>

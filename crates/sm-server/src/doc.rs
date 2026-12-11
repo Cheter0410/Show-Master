@@ -834,7 +834,7 @@ impl Document {
             }
             EditCommand::UpdateList { list, patch } => {
                 let l = self.show.list(list).ok_or("list does not exist")?;
-                let mut doc = json!({ "name": l.name, "tc_jump": l.tc_jump });
+                let mut doc = json!({ "name": l.name, "tc_jump": l.tc_jump, "test": l.test });
                 merge_patch(&mut doc, &patch);
                 let name = doc
                     .get("name")
@@ -844,9 +844,11 @@ impl Document {
                 let tc_jump =
                     serde_json::from_value(doc.get("tc_jump").cloned().unwrap_or(Value::Null))
                         .map_err(|e| e.to_string())?;
+                let test = doc.get("test").and_then(Value::as_bool).unwrap_or(false);
                 let l = self.show.list_mut(list).ok_or("list does not exist")?;
                 l.name = name;
                 l.tc_jump = tc_jump;
+                l.test = test;
                 Ok(Value::Null)
             }
             EditCommand::DeleteList { list } => {
@@ -1227,6 +1229,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(doc.show.list(l).unwrap().tc_jump, TcJumpPolicy::Chase);
+        doc.apply(
+            EditCommand::UpdateList {
+                list: l,
+                patch: json!({ "test": true }),
+            },
+            &NoProbe,
+        )
+        .unwrap();
+        let list = doc.show.list(l).unwrap();
+        assert!(list.test);
+        assert_eq!(list.tc_jump, TcJumpPolicy::Chase);
         doc.apply(EditCommand::DeleteList { list: l }, &NoProbe)
             .unwrap();
         assert!(doc

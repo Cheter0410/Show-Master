@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.0
+
+- **Rehearsal**: a switch in Edit mode (REHEARSAL, next to EDIT / LIVE, also on the tablet). While
+  it is on, the timecode follows the audio: jump in an audio cue (click in the waveform, a marker,
+  load to a time and GO) and the generator jumps to the timecode that belongs there – worked out
+  from the show, sample-exact: the cue's own timecode trigger, or the timecode cue that leads to
+  it through auto-continue / auto-follow. Maestro and everything else on the timecode land on the
+  same spot. Going Live switches it off. An orange REHEARSAL band shows it on the desktop and the
+  tablet.
+- **Markers** in audio cues: named jump targets (verse, chorus, bar 33), drawn on the waveform.
+  "Jump" in the inspector, or a tap on the tablet, plays from there; a stopped cue is loaded there
+  and gets the playhead.
+- **Pre-roll** for marker jumps (Setup › General): playback starts that many seconds before the
+  marker, so band and click have a run-up.
+- **Test lists**: mark a cue list as a test list (test tones, sound check, talkback). It plays in
+  Edit and rehearsal; in Live it is hidden, its cues cannot be started (GO, hotkeys, MIDI, OSC,
+  timecode) and anything still playing from it stops.
+
 ## 1.2.0
 
 - Timecode out is now timed to the sound: MIDI timecode leaves when the audio of that moment is

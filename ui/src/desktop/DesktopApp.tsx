@@ -5,12 +5,12 @@ import { Confirm, Modal } from "../components/Modal";
 import { GOTO_INPUT_ID, StatusBar } from "../components/Panels";
 import { isEditableTarget, resolveHotkey, type HotkeyAction } from "../hotkeys";
 import { deleteCues, duplicateCues } from "../editing";
-import { getApp, setApp, useApp } from "../store";
+import { currentListId, getApp, setApp, useApp } from "../store";
 import { CueTable } from "./CueTable";
 import type { FileMode } from "./FileBrowser";
 import { Inspector } from "./Inspector";
 import { LiveDashboard } from "./LiveDashboard";
-import { ModeDialogs } from "./ModeSwitch";
+import { ModeDialogs, RehearsalBanner } from "./ModeSwitch";
 import { SetupDialog } from "./Setup";
 import { saveShow, Toolbar } from "./Toolbar";
 
@@ -23,7 +23,6 @@ export function DesktopApp() {
   const recovery = useApp((s) => s.doc?.recovery_available ?? false);
   const quitLock = useApp((s) => s.doc?.show.settings.quit_lock ?? false);
   const lists = useApp((s) => s.doc?.show.cue_lists);
-  const listId = useApp((s) => s.listId);
   const [setup, setSetup] = useState(false);
   const [fileDialog, setFileDialog] = useState<FileMode | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -120,12 +119,16 @@ export function DesktopApp() {
     return () => window.removeEventListener("beforeunload", guard);
   }, [quitLock, mode]);
 
+  // Test lists are not part of Live.
+  const shownLists = lists?.filter((l) => !(mode === "live" && l.test));
+  const current = useApp((s) => currentListId(s));
   const listTabs =
-    lists && lists.length > 1 ? (
+    shownLists && shownLists.length > 1 ? (
       <nav className="list-tabs" role="tablist" aria-label="Cue lists">
-        {lists.map((l, i) => (
-          <button key={l.id} role="tab" aria-selected={listId === l.id || (listId == null && i === 0)} className={`list-tab${listId === l.id || (listId == null && i === 0) ? " on" : ""}`} onClick={() => setApp({ listId: l.id, selection: [] })}>
+        {shownLists.map((l) => (
+          <button key={l.id} role="tab" aria-selected={current === l.id} className={`list-tab${current === l.id ? " on" : ""}${l.test ? " is-test" : ""}`} onClick={() => setApp({ listId: l.id, selection: [] })}>
             {l.name}
+            {l.test ? <span className="tag tag-test">TEST</span> : null}
           </button>
         ))}
       </nav>
@@ -137,6 +140,7 @@ export function DesktopApp() {
         <LiveDashboard canEdit />
       ) : (
         <div className="desk" data-testid="edit-screen">
+          <RehearsalBanner />
           <Toolbar onSetup={() => setSetup(true)} fileDialog={fileDialog} setFileDialog={setFileDialog} />
           <main className="desk-main">
             {listTabs}

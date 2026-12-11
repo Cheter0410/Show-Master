@@ -289,11 +289,17 @@ impl App {
     }
 
     pub fn current_list(&self) -> Option<u64> {
+        // Test lists are hidden in Live.
+        let live = self.is_live();
         let lists = &self.client.state.show.cue_lists;
         self.view
             .list
-            .filter(|l| lists.iter().any(|x| x.id == *l))
-            .or_else(|| lists.first().map(|l| l.id))
+            .filter(|l| lists.iter().any(|x| x.id == *l && !(live && x.test)))
+            .or_else(|| lists.iter().find(|l| !(live && l.test)).map(|l| l.id))
+    }
+
+    pub fn is_rehearsal(&self) -> bool {
+        !self.is_live() && self.client.state.rehearsal
     }
 
     // ------------------------------------------------------------------
@@ -1543,6 +1549,17 @@ impl App {
                         .background_color(theme::LIVE)
                         .size(16.0),
                 );
+            } else if self.is_rehearsal() {
+                ui.label(
+                    RichText::new(" REHEARSAL ")
+                        .strong()
+                        .color(Color32::BLACK)
+                        .background_color(theme::REHEARSAL)
+                        .size(16.0),
+                )
+                .on_hover_text(
+                    "Rehearsal: the timecode follows jumps in audio cues; test lists are available",
+                );
             }
             if self.kiosk_locked() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1726,6 +1743,25 @@ impl App {
         }
         if ui.add(pill("EDIT", !live, theme::EDIT)).clicked() && live {
             self.request_mode(Mode::Edit);
+        }
+        if !live {
+            let on = self.client.state.rehearsal;
+            let t = RichText::new("REHEARSAL").strong();
+            let b = if on {
+                egui::Button::new(t.color(Color32::BLACK)).fill(theme::REHEARSAL)
+            } else {
+                egui::Button::new(t)
+            };
+            if ui
+                .add(b)
+                .on_hover_text(
+                    "Rehearsal (part of Edit): jumps in audio cues and markers move the \
+                     timecode with them. Going Live switches it off.",
+                )
+                .clicked()
+            {
+                self.cmd(json!({ "cmd": "set_rehearsal", "on": !on }));
+            }
         }
     }
 

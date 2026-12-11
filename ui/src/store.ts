@@ -109,7 +109,9 @@ export const selRole = (s: AppState) => s.role;
 
 /** Id of the cue list this client is looking at (falls back to the first list). */
 export function currentListId(s: AppState = state): number | null {
-  const lists = s.doc?.show.cue_lists;
+  // Test lists are hidden in Live.
+  const live = s.doc?.mode === "live";
+  const lists = s.doc?.show.cue_lists.filter((l) => !(live && l.test));
   if (!lists || lists.length === 0) return null;
   if (s.listId != null && lists.some((l) => l.id === s.listId)) return s.listId;
   return lists[0].id;

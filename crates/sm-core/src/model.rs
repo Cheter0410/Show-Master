@@ -55,6 +55,7 @@ impl Default for Show {
             name: "Main".into(),
             tc_jump: TcJumpPolicy::Skip,
             cues: Vec::new(),
+            test: false,
         });
         show
     }
@@ -104,6 +105,14 @@ pub struct ShowSettings {
     /// Sent right after PANIC (after MIDI All Notes Off): e.g. a blackout
     /// to the lighting desk or "stop all" to a video server.
     pub panic_send: Vec<PanicMessage>,
+    /// Pre-roll of a jump to a marker (seconds): playback starts this much
+    /// before the marker, so band and click have a run-up.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub preroll: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// An extra message sent on PANIC.
@@ -132,6 +141,7 @@ impl Default for ShowSettings {
             remote: RemoteSettings::default(),
             timer_alarms: Vec::new(),
             panic_send: Vec::new(),
+            preroll: 0.0,
         }
     }
 }
@@ -594,6 +604,10 @@ pub struct CueList {
     pub name: String,
     pub tc_jump: TcJumpPolicy,
     pub cues: Vec<Cue>,
+    /// A test list (test tones, sound check, talkback): only in Edit and
+    /// rehearsal. In Live it is hidden and none of its cues can be started.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub test: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -746,6 +760,18 @@ pub struct AudioCue {
     /// end. In file order; see [`AudioCue::active_loops`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub loops: Vec<Loop>,
+    /// Jump targets (verse, chorus, bar 33): one tap jumps there, with the
+    /// show's pre-roll. In file order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
+}
+
+/// A jump target inside an audio cue, in seconds of file time.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Marker {
+    pub name: String,
+    pub time: f64,
 }
 
 /// A loop inside an audio cue, in seconds of file time.
@@ -816,6 +842,7 @@ impl Default for AudioCue {
             routing: Vec::new(),
             file_rate: None,
             loops: Vec::new(),
+            markers: Vec::new(),
         }
     }
 }

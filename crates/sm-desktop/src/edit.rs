@@ -427,8 +427,18 @@ fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
             ui.spacing_mut().item_spacing.x = 2.0;
             for l in lists {
                 let on = current == Some(l.id);
-                let resp = tab(ui, on, &l.name, &format!("Cue list {}", l.name))
-                    .on_hover_text("Click to show this list · right-click to rename or delete");
+                let title = if l.test {
+                    format!("{} · TEST", l.name)
+                } else {
+                    l.name.clone()
+                };
+                let resp = tab(ui, on, &title, &format!("Cue list {}", l.name)).on_hover_text(
+                    if l.test {
+                        "Test list: not in Live · click to show · right-click for more"
+                    } else {
+                        "Click to show this list · right-click to rename or delete"
+                    },
+                );
                 if resp.clicked() && !on {
                     out.push(Out::ShowList(l.id));
                 }
@@ -439,6 +449,20 @@ fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
                     }
                     if ui.button("Delete…").clicked() {
                         app.edit.list_dialog = Some(ListDialog::Delete(l.id, l.name.clone()));
+                        ui.close();
+                    }
+                    let mut test = l.test;
+                    if ui
+                        .checkbox(&mut test, "Test list (not in Live)")
+                        .on_hover_text(
+                            "Test tones, sound check, talkback: playable in Edit and rehearsal, \
+                             hidden and blocked in Live",
+                        )
+                        .changed()
+                    {
+                        out.push(Out::Cmd(json!({
+                            "cmd": "update_list", "list": l.id, "patch": { "test": test }
+                        })));
                         ui.close();
                     }
                 });
@@ -486,6 +510,7 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
         .unwrap_or_default();
     let several = lists.len() > 1;
     let mut dialog = None;
+    let mut toggle = None;
     ui.menu_button("Lists", |ui| {
         if ui.button("New cue list…").clicked() {
             dialog = Some(ListDialog::New(format!("List {}", lists.len() + 1)));
@@ -501,10 +526,24 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
             {
                 dialog = Some(ListDialog::Delete(c, name.clone()));
             }
+            let mut test = lists.iter().any(|l| l.id == c && l.test);
+            if ui
+                .checkbox(&mut test, format!("\"{name}\" is a test list"))
+                .on_hover_text(
+                    "Test tones, sound check, talkback: playable in Edit and rehearsal, hidden \
+                     and blocked in Live",
+                )
+                .changed()
+            {
+                toggle = Some((c, test));
+            }
         }
     })
     .response
     .on_hover_text("Add, rename or delete cue lists");
+    if let Some((list, test)) = toggle {
+        app.cmd(json!({ "cmd": "update_list", "list": list, "patch": { "test": test } }));
+    }
     if dialog.is_some() {
         app.edit.list_dialog = dialog;
     }

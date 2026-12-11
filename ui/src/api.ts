@@ -38,6 +38,14 @@ export interface AudioKind {
   file_rate?: number | null;
   /** loops (vamps): each part repeats until it is released, in order of `start` */
   loops?: Loop[];
+  /** jump targets (file seconds), in order of `time` */
+  markers?: Marker[];
+}
+
+export interface Marker {
+  name: string;
+  /** seconds of file time */
+  time: number;
 }
 
 export interface Loop {
@@ -201,6 +209,8 @@ export interface CueList {
   name: string;
   tc_jump: TcJump;
   cues: Cue[];
+  /** test list: playable in Edit / rehearsal, hidden and blocked in Live */
+  test?: boolean;
 }
 
 export interface AudioSettings {
@@ -362,6 +372,8 @@ export interface PreflightIssue {
 export interface State {
   version: string;
   mode: Mode;
+  /** rehearsal (a switch of Edit mode): the timecode follows jumps in audio cues */
+  rehearsal?: boolean;
   show: Show;
   show_path: string | null;
   dirty: boolean;
@@ -512,6 +524,7 @@ export type Command =
   | { cmd: "release_loop"; cue: number; name?: string }
   | { cmd: "release_loops"; name?: string }
   | { cmd: "load_cue" | "seek_cue"; cue: number; time: number }
+  | { cmd: "jump_to_marker"; cue: number; marker: number }
   | { cmd: "arm_cue"; cue: number; armed: boolean }
   | { cmd: "reset" | "reset_show_clock" | "midi_panic" | "reset_clip" }
   | { cmd: "tc_start"; from?: string }
@@ -534,6 +547,7 @@ export type Command =
   | { cmd: "undo" | "redo" }
   // application
   | { cmd: "set_mode"; mode: Mode; force?: boolean }
+  | { cmd: "set_rehearsal"; on: boolean }
   | { cmd: "run_preflight" | "collect_media" | "clear_log" | "check_update" | "install_update" }
   | { cmd: "quit"; force?: boolean }
   | { cmd: "new_show"; force?: boolean }
