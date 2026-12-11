@@ -81,6 +81,21 @@ pub enum EditCommand {
     ApplyLayout {
         layout: String,
     },
+    /// Rehearsal notes: add (made by the server with time and position),
+    /// tick off / reword, delete.
+    AddNote {
+        note: sm_core::model::RehearsalNote,
+    },
+    UpdateNote {
+        id: u64,
+        #[serde(default)]
+        done: Option<bool>,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    DeleteNote {
+        id: u64,
+    },
     Undo,
     Redo,
 }
@@ -136,6 +151,7 @@ impl EditCommand {
                                 | "end"
                                 | "loop_count"
                                 | "loops"
+                                | "markers"
                                 | "duration"
                                 | "curve"
                                 | "stop_target"
@@ -146,7 +162,11 @@ impl EditCommand {
             })
         }
         match self {
-            EditCommand::Undo | EditCommand::Redo => true,
+            EditCommand::Undo
+            | EditCommand::Redo
+            | EditCommand::AddNote { .. }
+            | EditCommand::UpdateNote { .. }
+            | EditCommand::DeleteNote { .. } => true,
             EditCommand::UpdateCue { patch, .. } | EditCommand::UpdateCues { patch, .. } => {
                 quick(patch)
             }
@@ -888,6 +908,35 @@ impl Document {
                 self.show.patch = OutputPatch::from_layout(&layout)
                     .ok_or_else(|| format!("unknown layout '{layout}'"))?;
                 self.show.fit_audio_channels();
+                Ok(Value::Null)
+            }
+            EditCommand::AddNote { mut note } => {
+                note.id = self.show.alloc_id();
+                let id = note.id;
+                self.show.rehearsal_notes.push(note);
+                Ok(json!({ "note": id }))
+            }
+            EditCommand::UpdateNote { id, done, text } => {
+                let n = self
+                    .show
+                    .rehearsal_notes
+                    .iter_mut()
+                    .find(|n| n.id == id)
+                    .ok_or("note does not exist")?;
+                if let Some(d) = done {
+                    n.done = d;
+                }
+                if let Some(t) = text {
+                    n.text = t;
+                }
+                Ok(Value::Null)
+            }
+            EditCommand::DeleteNote { id } => {
+                let before = self.show.rehearsal_notes.len();
+                self.show.rehearsal_notes.retain(|n| n.id != id);
+                if self.show.rehearsal_notes.len() == before {
+                    return Err("note does not exist".into());
+                }
                 Ok(Value::Null)
             }
         }

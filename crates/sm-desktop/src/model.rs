@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 pub enum Mode {
     #[default]
     Edit,
+    /// The live dashboard for rehearsing: the timecode follows jumps, test
+    /// lists, rehearsal controls and notes; quick edits only.
+    Rehearsal,
     Live,
 }
 
@@ -21,8 +24,6 @@ pub struct UiState {
     /// The log file the running program writes.
     pub log_file: Option<String>,
     pub mode: Mode,
-    /// Rehearsal (a switch of Edit mode): the timecode follows jumps in audio cues.
-    pub rehearsal: bool,
     pub show: Show,
     pub show_path: Option<String>,
     pub dirty: bool,

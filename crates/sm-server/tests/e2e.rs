@@ -411,13 +411,36 @@ async fn full_show_flow_over_websocket() {
         .iter()
         .any(|e| e["name"] == "tone.wav"));
 
-    // --- rehearsal: a switch of Edit, the tablet may flip it -----------------
+    // --- rehearsal: the tablet may switch to it; quick edits and notes only --
     control
-        .cmd(json!({ "cmd": "set_rehearsal", "on": true }))
+        .cmd(json!({ "cmd": "set_mode", "mode": "rehearsal" }))
         .await
         .unwrap();
-    view.until("rehearsal on", |c| c.state["rehearsal"] == true)
+    view.until("rehearsal", |c| c.state["mode"] == "rehearsal")
         .await;
+    assert_eq!(
+        admin
+            .cmd(json!({ "cmd": "delete_cues", "cues": [fx.audio_cue] }))
+            .await
+            .unwrap_err(),
+        "rehearsal_mode"
+    );
+    control
+        .cmd(json!({ "cmd": "rehearsal_note", "text": "light too late" }))
+        .await
+        .unwrap();
+    view.until("note taken", |c| {
+        c.state["show"]["rehearsal_notes"][0]["text"] == "light too late"
+            && c.state["show"]["rehearsal_notes"][0]["time"]
+                .as_str()
+                .is_some_and(|t| t.len() == 5)
+    })
+    .await;
+    assert!(control
+        .cmd(json!({ "cmd": "add_marker" }))
+        .await
+        .unwrap_err()
+        .contains("no audio cue"));
 
     // --- live mode is write protected --------------------------------------
     admin
@@ -440,14 +463,13 @@ async fn full_show_flow_over_websocket() {
             .unwrap_err(),
         "live_mode"
     );
-    // Going live ends the rehearsal; it does not come back on in Live.
-    admin
-        .until("rehearsal off in live", |c| c.state["rehearsal"] == false)
-        .await;
-    assert!(admin
-        .cmd(json!({ "cmd": "set_rehearsal", "on": true }))
-        .await
-        .is_err());
+    assert_eq!(
+        control
+            .cmd(json!({ "cmd": "rehearsal_note", "text": "x" }))
+            .await
+            .unwrap_err(),
+        "live_mode"
+    );
     assert_eq!(
         admin
             .cmd(json!({ "cmd": "new_show", "force": true }))

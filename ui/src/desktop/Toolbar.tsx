@@ -11,7 +11,7 @@ import { GoButton, PanicButton } from "../components/Transport";
 import { TYPE_LABELS } from "../cues";
 import { currentListId, getApp, setApp, toast, useApp } from "../store";
 import { FileBrowser, type FileMode } from "./FileBrowser";
-import { ModeSwitch, RehearsalSwitch } from "./ModeSwitch";
+import { ModeSwitch } from "./ModeSwitch";
 import { UpdateButton, useQuit } from "./AppMenu";
 import { transport } from "../commands";
 import { IconStop } from "../components/icons";
@@ -124,7 +124,7 @@ export function Toolbar(p: { onSetup: () => void; fileDialog: FileMode | null; s
       </div>
       <span className="tb-i tb-i-spacer1 spacer" />
       <span className="tb-i tb-i-update"><UpdateButton /></span>
-      <span className="tb-i tb-i-mode"><ModeSwitch /> <RehearsalSwitch /></span>
+      <span className="tb-i tb-i-mode"><ModeSwitch /></span>
       <button className="tb-i tb-i-setup btn" onClick={p.onSetup} data-testid="tb-setup">
         <IconGear /> Setup
       </button>

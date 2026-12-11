@@ -88,6 +88,20 @@ pub enum Command {
         cue: CueId,
         marker: usize,
     },
+    /// Rehearsal: move a playing audio cue by `seconds` (back when
+    /// negative). Without `cue`: the audio cue started last.
+    Nudge {
+        #[serde(default)]
+        cue: Option<CueId>,
+        seconds: f64,
+    },
+    /// Rehearsal: play a cue again from where it was last jumped to (a
+    /// marker, a seek, a nudge), or from its start. Without `cue`: the audio
+    /// cue started last (or the last one jumped in).
+    Again {
+        #[serde(default)]
+        cue: Option<CueId>,
+    },
     PauseCue {
         cue: CueId,
     },
@@ -655,6 +669,10 @@ pub struct Engine {
     rehearsal: bool,
     /// Live mode: test lists are out of reach.
     live: bool,
+    /// Where each audio cue was last jumped to (action offset, frames): "Again".
+    last_jump: HashMap<CueId, u64>,
+    /// The audio cue jumped in last.
+    last_jumped: Option<CueId>,
     actions: Vec<Action>,
     events: Vec<Event>,
 }
@@ -693,6 +711,8 @@ impl Engine {
             rng: 0x9E37_79B9_7F4A_7C15,
             rehearsal: false,
             live: false,
+            last_jump: HashMap::new(),
+            last_jumped: None,
             actions: Vec::new(),
             events: Vec::new(),
         };
@@ -748,6 +768,50 @@ impl Engine {
     /// Whether cues of `list` may start (test lists: not in Live).
     fn reachable(&self, list: ListId) -> bool {
         !self.live || !self.show.list(list).is_some_and(|l| l.test)
+    }
+
+    fn remember_jump(&mut self, cue: CueId, time: f64) {
+        let f = self.fr(time.max(0.0));
+        self.last_jump.insert(cue, f);
+        self.last_jumped = Some(cue);
+    }
+
+    /// Restart a playing cue at action offset `time` (seconds).
+    fn seek_running(&mut self, cue: CueId, time: f64, t: u64) {
+        self.stop_cue(cue, t, self.fr(0.01));
+        self.load_cue(cue, time.max(0.0), t);
+        self.trigger(cue, t, Trig::default());
+    }
+
+    /// The audio cue the rehearsal controls act on: the one started last
+    /// that still plays.
+    pub fn rehearsal_cue(&self) -> Option<CueId> {
+        self.insts
+            .iter()
+            .filter(|i| {
+                i.started
+                    && !i.action_done
+                    && matches!(self.show.cue(i.cue).map(|c| &c.kind), Some(CueKind::Audio(_)))
+            })
+            .max_by_key(|i| (i.since, i.id))
+            .map(|i| i.cue)
+    }
+
+    /// Where a playing audio cue is, in seconds of its action (file time
+    /// minus its start point, as `SeekCue` / `LoadCue` take it).
+    pub fn audio_pos(&self, cue: CueId) -> Option<f64> {
+        let t = self.now;
+        let i = self
+            .insts
+            .iter()
+            .filter(|i| i.cue == cue && i.started)
+            .max_by_key(|i| i.id)?;
+        if let (Some(p), Some(CueKind::Audio(a))) =
+            (self.file_pos(i, t), self.show.cue(cue).map(|c| &c.kind))
+        {
+            return Some((p - a.start.max(0.0)).max(0.0));
+        }
+        Some(self.secs(i.local_at(t).saturating_sub(i.pre)))
     }
 
     /// Seed for random groups (tests use this for reproducibility).
@@ -3030,6 +3094,7 @@ impl Engine {
             }
             Command::SeekCue { cue, time } => {
                 self.need_cue(cue)?;
+                self.remember_jump(cue, time);
                 let running = self.insts.iter().any(|i| i.cue == cue && i.started);
                 if running {
                     self.stop_cue(cue, t, self.fr(0.01));
@@ -3048,6 +3113,7 @@ impl Engine {
                 let m = a.markers.get(marker).ok_or("no such marker")?;
                 let time = (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0))
                     .max(0.0);
+                self.remember_jump(cue, time);
                 let running = self.insts.iter().any(|i| i.cue == cue && i.started);
                 if running {
                     self.stop_cue(cue, t, self.fr(0.01));
@@ -3059,6 +3125,32 @@ impl Engine {
                     if self.show.list(list).is_some_and(|l| l.step_index(cue).is_some()) {
                         self.set_playhead(list, Some(cue), t);
                     }
+                }
+                Ok(())
+            }
+            Command::Nudge { cue, seconds } => {
+                let cue = cue
+                    .or_else(|| self.rehearsal_cue())
+                    .ok_or("no audio cue is playing")?;
+                self.need_cue(cue)?;
+                let now = self.audio_pos(cue).ok_or("the cue is not playing")?;
+                let time = (now + seconds).max(0.0);
+                self.remember_jump(cue, time);
+                self.seek_running(cue, time, t);
+                Ok(())
+            }
+            Command::Again { cue } => {
+                let cue = cue
+                    .or_else(|| self.rehearsal_cue())
+                    .or(self.last_jumped)
+                    .ok_or("no audio cue to play again")?;
+                self.need_cue(cue)?;
+                let time = self.last_jump.get(&cue).map_or(0.0, |f| self.secs(*f));
+                if self.insts.iter().any(|i| i.cue == cue && i.started) {
+                    self.seek_running(cue, time, t);
+                } else {
+                    self.load_cue(cue, time, t);
+                    self.trigger(cue, t, Trig::default());
                 }
                 Ok(())
             }
@@ -3269,8 +3361,9 @@ impl Engine {
             self.pause_inst(id, t, pause);
         }
         self.paused_all = pause;
+        // In rehearsal the timecode (and so the click) always pauses with the show.
         let follows_pause = self.transport_coupled()
-            || (self.chase.is_none() && self.show.timecode.pause_with_transport);
+            || (self.chase.is_none() && (self.show.timecode.pause_with_transport || self.rehearsal));
         if follows_pause {
             if pause && self.tc.running {
                 self.tc_action(&TcAction::Pause, t);

@@ -146,7 +146,7 @@ impl SetupState {
 /// Take a key press for the hotkey editor before any view sees the input.
 /// Called from `App::logic` ahead of the global hotkeys.
 pub fn capture_keys(app: &mut App, ctx: &egui::Context) {
-    if app.setup.open && !app.is_live() {
+    if app.setup.open && !app.is_dashboard() {
         hotkeys::capture_keys(app, ctx);
     }
 }
@@ -157,7 +157,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         app.setup.autostart = None;
         return;
     }
-    let live = app.is_live();
+    let live = app.is_dashboard();
     if live {
         // Settings are locked in live mode; never keep the keyboard captured.
         app.setup.capture = None;

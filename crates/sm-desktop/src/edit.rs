@@ -89,7 +89,7 @@ pub(crate) enum Out {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // The edit view is never drawn in live mode; this is just a second fence.
-    if app.is_live() {
+    if app.is_dashboard() {
         return;
     }
     let mut out = Vec::new();
@@ -199,7 +199,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 fn apply(app: &mut App, outs: Vec<Out>) {
     for o in outs {
         match o {
-            Out::Cmd(v) | Out::CmdSelect(v) if app.is_live() && is_edit(&v) => {
+            Out::Cmd(v) | Out::CmdSelect(v) if app.is_dashboard() && is_edit(&v) => {
                 app.toast_error(App::error_text("live_mode"));
             }
             Out::Cmd(v) => app.cmd(v),
@@ -352,6 +352,17 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
     }
     ui.separator();
     lists_menu(app, ui);
+    let notes = &app.client.state.show.rehearsal_notes;
+    if !notes.is_empty() {
+        let open = notes.iter().filter(|n| !n.done).count();
+        if ui
+            .button(format!("Rehearsal notes ({open})"))
+            .on_hover_text("The notes taken in rehearsal, to work through")
+            .clicked()
+        {
+            app.live.notes_window = true;
+        }
+    }
 }
 
 /// GO / Stop all / PANIC and the NEXT label, laid out right to left.

@@ -32,6 +32,10 @@ pub enum Role {
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Edit,
+    /// Like Live (the dashboard, no structural edits, quick edits allowed),
+    /// for rehearsing a nearly finished show: the timecode follows jumps in
+    /// audio cues, test lists are there, rehearsal controls and notes.
+    Rehearsal,
     Live,
 }
 
@@ -45,10 +49,15 @@ pub enum SysCommand {
         force: bool,
     },
     RunPreflight,
-    /// Rehearsal, a switch of Edit mode: the timecode follows jumps in audio
-    /// cues. Going Live switches it off.
-    SetRehearsal {
-        on: bool,
+    /// Rehearsal: a marker where the audio cue plays now (`cue`, or the
+    /// audio cue started last).
+    AddMarker {
+        #[serde(default)]
+        cue: Option<u64>,
+    },
+    /// Rehearsal: a note, with the time, the cue and where it was.
+    RehearsalNote {
+        text: String,
     },
     NewShow {
         #[serde(default)]
@@ -169,7 +178,10 @@ impl AnyCommand {
             // The tablet: quick cue edits, Edit/Live and saving to the show's own file.
             AnyCommand::Edit(c) if c.is_quick_edit() => Role::Control,
             AnyCommand::Sys(
-                SysCommand::SetMode { .. } | SysCommand::SetRehearsal { .. } | SysCommand::RunPreflight,
+                SysCommand::SetMode { .. }
+                | SysCommand::AddMarker { .. }
+                | SysCommand::RehearsalNote { .. }
+                | SysCommand::RunPreflight,
             ) => Role::Control,
             AnyCommand::Sys(SysCommand::SaveShow {
                 path: None,
@@ -1077,6 +1089,9 @@ impl Runtime {
                 if self.mode == Mode::Live && !cmd.is_live_safe() {
                     return Err("live_mode".into());
                 }
+                if self.mode == Mode::Rehearsal && !cmd.is_live_safe() && !cmd.is_quick_edit() {
+                    return Err("rehearsal_mode".into());
+                }
                 let result = self.doc.apply(cmd, &Probe)?;
                 self.show_changed();
                 Ok(result)
@@ -1117,13 +1132,11 @@ impl Runtime {
             return;
         }
         let show = serde_json::to_value(&self.doc.show).unwrap_or(Value::Null);
-        // "rehearsal" is Edit with rehearsal on (older backups take it as Edit).
-        let mode = if self.mode == Mode::Live {
-            "live"
-        } else if self.engine.rehearsal() {
-            "rehearsal"
-        } else {
-            "edit"
+        // Older backups take "rehearsal" as Edit.
+        let mode = match self.mode {
+            Mode::Live => "live",
+            Mode::Rehearsal => "rehearsal",
+            Mode::Edit => "edit",
         };
         let snap = self.engine.snapshot();
         let heads: serde_json::Map<String, Value> = snap
@@ -1165,17 +1178,13 @@ impl Runtime {
                     self.doc.dirty = true;
                     self.show_changed();
                 }
-                let mode = if msg["mode"] == "live" {
-                    Mode::Live
-                } else {
-                    Mode::Edit
+                let mode = match msg["mode"].as_str() {
+                    Some("live") => Mode::Live,
+                    Some("rehearsal") => Mode::Rehearsal,
+                    _ => Mode::Edit,
                 };
                 if mode != self.mode {
                     self.sys(SysCommand::SetMode { mode, force: true })?;
-                }
-                let on = msg["mode"] == "rehearsal";
-                if on != self.engine.rehearsal() {
-                    self.sys(SysCommand::SetRehearsal { on })?;
                 }
                 // Logins of the main's tablets work here too (failover).
                 if let Some(s) = msg["auth"]["sessions"].as_object() {
@@ -1240,29 +1249,65 @@ impl Runtime {
                             ),
                         );
                     }
-                    Mode::Edit => {
-                        if self.any_running() && !force {
+                    Mode::Edit | Mode::Rehearsal => {
+                        // Leaving the show with cues playing needs a yes.
+                        if self.mode == Mode::Live && self.any_running() && !force {
                             return Err("cues_running".into());
                         }
-                        self.mode = Mode::Edit;
+                        self.mode = mode;
                         self.engine.set_live(false);
-                        self.note("info", "EDIT mode".into());
+                        self.engine.set_rehearsal(mode == Mode::Rehearsal);
+                        self.note(
+                            "info",
+                            if mode == Mode::Rehearsal {
+                                "REHEARSAL mode"
+                            } else {
+                                "EDIT mode"
+                            }
+                            .into(),
+                        );
                     }
                 }
                 Ok(Value::Null)
             }
-            SysCommand::SetRehearsal { on } => {
-                if on && self.mode == Mode::Live {
-                    return Err("rehearsal is a switch of Edit mode".into());
+            SysCommand::AddMarker { cue } => {
+                if self.mode == Mode::Live {
+                    return Err("live_mode".into());
                 }
-                if on != self.engine.rehearsal() {
-                    self.engine.set_rehearsal(on);
-                    self.note(
-                        "info",
-                        if on { "REHEARSAL on" } else { "REHEARSAL off" }.into(),
-                    );
+                let cue = cue
+                    .or_else(|| self.engine.rehearsal_cue())
+                    .ok_or("no audio cue is playing")?;
+                let pos = self.engine.audio_pos(cue).ok_or("the cue is not playing")?;
+                let Some(sm_core::model::CueKind::Audio(a)) =
+                    self.doc.show.cue(cue).map(|c| &c.kind)
+                else {
+                    return Err("not an audio cue".into());
+                };
+                let time = ((a.start.max(0.0) + pos) * 100.0).round() / 100.0;
+                let mut markers = a.markers.clone();
+                markers.push(sm_core::model::Marker {
+                    name: format!("Marker {}", markers.len() + 1),
+                    time,
+                });
+                markers.sort_by(|x, y| x.time.total_cmp(&y.time));
+                let r = self.doc.apply(
+                    EditCommand::UpdateCue {
+                        cue,
+                        patch: json!({ "kind": { "markers": markers } }),
+                    },
+                    &Probe,
+                )?;
+                self.show_changed();
+                Ok(json!({ "cue": cue, "time": time, "result": r }))
+            }
+            SysCommand::RehearsalNote { text } => {
+                if self.mode == Mode::Live {
+                    return Err("live_mode".into());
                 }
-                Ok(Value::Null)
+                let note = self.rehearsal_note(text.trim());
+                let r = self.doc.apply(EditCommand::AddNote { note }, &Probe)?;
+                self.show_changed();
+                Ok(r)
             }
             SysCommand::RunPreflight => {
                 self.io.midi.rescan();
@@ -1565,6 +1610,35 @@ impl Runtime {
         }
     }
 
+    /// A rehearsal note: now, the audio cue playing (or the cue standing
+    /// by), where it is and the timecode.
+    fn rehearsal_note(&self, text: &str) -> sm_core::model::RehearsalNote {
+        let snap = self.engine.snapshot();
+        let cue = self.engine.rehearsal_cue().or_else(|| {
+            snap.lists.first().and_then(|l| l.playhead)
+        });
+        let label = cue
+            .and_then(|c| self.doc.show.cue(c))
+            .map(|c| format!("{} {}", c.number, c.name).trim().to_string())
+            .unwrap_or_default();
+        let mut pos = Vec::new();
+        if let Some(p) = cue.and_then(|c| self.engine.audio_pos(c)) {
+            pos.push(format!("{}:{:04.1}", (p / 60.0) as u64, p % 60.0));
+        }
+        if snap.tc.running {
+            pos.push(format!("TC {}", snap.tc_position));
+        }
+        sm_core::model::RehearsalNote {
+            id: 0,
+            time: chrono::Local::now().format("%H:%M").to_string(),
+            cue,
+            cue_label: label,
+            position: pos.join(" · "),
+            text: text.to_string(),
+            done: false,
+        }
+    }
+
     fn guard_structure(&self, force: bool) -> Result<(), String> {
         if self.mode == Mode::Live {
             return Err("live_mode".into());
@@ -1625,7 +1699,6 @@ impl Runtime {
             "version": VERSION,
             "log_file": self.log_file,
             "mode": self.mode,
-            "rehearsal": self.engine.rehearsal(),
             "show": self.doc.show,
             "show_path": self.doc.path,
             "dirty": self.doc.dirty,

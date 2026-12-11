@@ -536,7 +536,7 @@ pub fn store_panel(ctx: &egui::Context, p: Panel) {
 pub fn process(app: &mut App, ctx: &egui::Context) {
     let mut p = panel(ctx);
     let pass = ctx.cumulative_pass_nr();
-    if p.capture.is_some() && (!app.setup.open || app.is_live() || p.drawn_pass + 1 < pass) {
+    if p.capture.is_some() && (!app.setup.open || app.is_dashboard() || p.drawn_pass + 1 < pass) {
         p.capture = None;
     }
     if !p.edits.is_empty() {

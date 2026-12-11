@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+- **Rehearsal is now a mode of its own**: EDIT · REHEARSAL · LIVE (desktop, browser, tablet). It looks
+  like Live – the dashboard, an orange frame and badge – for rehearsing a nearly finished show: no
+  structural edits, quick edits (levels, fades, notes, markers) still work, test lists are there,
+  and the timecode follows every jump in an audio cue (as in 1.3.0). Leaving it never asks; leaving
+  Live for it asks when cues run. The REHEARSAL switch of 1.3.0's Edit mode is gone.
+- **Rehearsal bar** above the dashboard: -10 s, -5 s, +5 s, +10 s (the playing song and the
+  timecode jump together), **Again** (from where you last jumped to, or from the start), **From
+  start**, **Set marker** (where the song plays now) and the song's markers as buttons.
+- **Pause takes the timecode along** in rehearsal: Pause stops the timecode (and so Maestro's click)
+  and Resume goes on from the same spot.
+- **Rehearsal notes**: Note… writes down what to fix, with the time, the cue playing, where it was
+  and the timecode. The notes are saved with the show; Notes (n) lists them to tick off or delete
+  (in Edit: "Rehearsal notes" in the toolbar).
+
 ## 1.3.0
 
 - **Rehearsal**: a switch in Edit mode (REHEARSAL, next to EDIT / LIVE, also on the tablet). While

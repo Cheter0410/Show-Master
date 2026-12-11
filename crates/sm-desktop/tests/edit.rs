@@ -776,11 +776,14 @@ fn waveform_zoom_in_and_out() {
     );
 }
 
-/// Rehearsal: the switch next to EDIT / LIVE, the band, and a marker jump
-/// from the inspector.
+/// Rehearsal mode: the dashboard with the rehearsal bar - jump ahead, a
+/// marker, a note.
 #[test]
-fn rehearsal_switch_and_marker_jump() {
+fn rehearsal_mode_bar_jumps_and_takes_notes() {
     use sm_core::model::{AudioCue, Cue, CueKind, Marker, Show};
+    let media = tempfile::tempdir().unwrap();
+    let wav = media.path().join("song.wav");
+    common::write_wav(&wav, 40.0);
     let mut show = Show::default();
     let id = show.alloc_id();
     show.cue_lists[0].cues.push(Cue {
@@ -788,36 +791,61 @@ fn rehearsal_switch_and_marker_jump() {
         number: "1".into(),
         name: "Song".into(),
         kind: CueKind::Audio(AudioCue {
-            file: "song.wav".into(),
-            file_duration: Some(240.0),
+            file: wav.to_string_lossy().into_owned(),
+            file_duration: Some(40.0),
             markers: vec![
                 Marker {
                     name: "Verse".into(),
-                    time: 30.0,
+                    time: 5.0,
                 },
                 Marker {
                     name: "Bridge".into(),
-                    time: 120.0,
+                    time: 30.0,
                 },
             ],
             ..AudioCue::default()
         }),
         ..Cue::default()
     });
-    show.settings.preroll = 2.0;
     let env = Env::start(show);
     let mut h = harness(&env);
     h.get_by_label("REHEARSAL").click();
-    env.wait(&mut h, "rehearsal on", |s| s["rehearsal"] == true);
-    h.get_by_label(" REHEARSAL ");
-    h.get_by_label("Cue 1 Song").click();
-    settle(&mut h);
-    h.get_by_label("Audio tab").click();
-    settle(&mut h);
+    env.wait(&mut h, "rehearsal mode", |s| s["mode"] == "rehearsal");
+    let go = sm_server::runtime::parse_command(serde_json::json!({ "cmd": "go" })).unwrap();
+    env.rt
+        .block_on(env.handle.command(go, sm_server::runtime::Role::Admin, "test"))
+        .unwrap();
+    let elapsed = |h: &Harness<'static, App>| {
+        h.state()
+            .client
+            .tick
+            .active
+            .iter()
+            .find(|a| a.cue == id)
+            .map_or(-1.0, |a| a.elapsed)
+    };
+    let until = |h: &mut Harness<'static, App>, what: &str, f: &dyn Fn(f64) -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !f(elapsed(h)) {
+            assert!(std::time::Instant::now() < deadline, "{what}: {}", elapsed(h));
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        settle(h);
+    };
+    until(&mut h, "playing", &|e| e >= 0.0);
+    h.get_by_label("Jump ahead 10 seconds").click();
+    until(&mut h, "10 s on", &|e| (10.0..14.0).contains(&e));
     h.get_by_label("Jump to marker 2").click();
-    env.wait(&mut h, "loaded at the bridge, 2 s pre-roll", |s| {
-        s["loaded"][id.to_string()].as_f64() == Some(118.0)
-    });
-    settle(&mut h);
+    until(&mut h, "at the bridge", &|e| (30.0..34.0).contains(&e));
     common::shot(&mut h, "sm-rehearsal");
+    h.get_by_label("Note…").click();
+    settle(&mut h);
+    h.get_by_label("Note text").type_text("Light too late");
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    env.wait(&mut h, "note saved", |s| {
+        s["show"]["rehearsal_notes"][0]["text"] == "Light too late"
+            && s["show"]["rehearsal_notes"][0]["cue_label"] == "1 Song"
+    });
 }

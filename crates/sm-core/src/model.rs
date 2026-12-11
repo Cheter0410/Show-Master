@@ -31,6 +31,26 @@ pub struct Show {
     #[serde(default)]
     pub midi_input: MidiInputSettings,
     pub cue_lists: Vec<CueList>,
+    /// Notes taken in rehearsal ("light too late"), to work through later.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rehearsal_notes: Vec<RehearsalNote>,
+}
+
+/// A note taken in rehearsal, with where the show was at that moment.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct RehearsalNote {
+    pub id: u64,
+    /// Wall clock when it was taken ("20:41").
+    pub time: String,
+    /// The cue that was playing (or standing by).
+    pub cue: Option<CueId>,
+    /// "12 Song" at that moment (the cue may be renamed or deleted later).
+    pub cue_label: String,
+    /// Where in that cue ("1:23.4") and the timecode, if it was running.
+    pub position: String,
+    pub text: String,
+    pub done: bool,
 }
 
 impl Default for Show {
@@ -48,6 +68,7 @@ impl Default for Show {
             hotkeys: default_hotkeys(),
             midi_input: MidiInputSettings::default(),
             cue_lists: Vec::new(),
+            rehearsal_notes: Vec::new(),
         };
         let id = show.alloc_id();
         show.cue_lists.push(CueList {

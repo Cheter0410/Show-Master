@@ -2,7 +2,7 @@
 // Everything stays on the same origin; no external hosts are ever contacted.
 
 export type Role = "admin" | "control" | "view";
-export type Mode = "edit" | "live";
+export type Mode = "edit" | "rehearsal" | "live";
 
 // ---------- showfile ----------
 
@@ -40,6 +40,18 @@ export interface AudioKind {
   loops?: Loop[];
   /** jump targets (file seconds), in order of `time` */
   markers?: Marker[];
+}
+
+export interface RehearsalNote {
+  id: number;
+  /** wall clock, "20:41" */
+  time: string;
+  cue: number | null;
+  cue_label: string;
+  /** "1:23.4 · TC 01:02:03:04" */
+  position: string;
+  text: string;
+  done: boolean;
 }
 
 export interface Marker {
@@ -307,6 +319,8 @@ export interface Show {
   /** key combo (KeyboardEvent.code with Ctrl+/Shift+/Alt+/Meta+ prefixes) -> action */
   hotkeys: Record<string, string>;
   cue_lists: CueList[];
+  /** notes taken in rehearsal */
+  rehearsal_notes?: RehearsalNote[];
 }
 
 // ---------- state document ----------
@@ -372,8 +386,6 @@ export interface PreflightIssue {
 export interface State {
   version: string;
   mode: Mode;
-  /** rehearsal (a switch of Edit mode): the timecode follows jumps in audio cues */
-  rehearsal?: boolean;
   show: Show;
   show_path: string | null;
   dirty: boolean;
@@ -525,6 +537,8 @@ export type Command =
   | { cmd: "release_loops"; name?: string }
   | { cmd: "load_cue" | "seek_cue"; cue: number; time: number }
   | { cmd: "jump_to_marker"; cue: number; marker: number }
+  | { cmd: "nudge"; seconds: number; cue?: number }
+  | { cmd: "again"; cue?: number }
   | { cmd: "arm_cue"; cue: number; armed: boolean }
   | { cmd: "reset" | "reset_show_clock" | "midi_panic" | "reset_clip" }
   | { cmd: "tc_start"; from?: string }
@@ -547,7 +561,10 @@ export type Command =
   | { cmd: "undo" | "redo" }
   // application
   | { cmd: "set_mode"; mode: Mode; force?: boolean }
-  | { cmd: "set_rehearsal"; on: boolean }
+  | { cmd: "add_marker"; cue?: number }
+  | { cmd: "rehearsal_note"; text: string }
+  | { cmd: "update_note"; id: number; done?: boolean; text?: string }
+  | { cmd: "delete_note"; id: number }
   | { cmd: "run_preflight" | "collect_media" | "clear_log" | "check_update" | "install_update" }
   | { cmd: "quit"; force?: boolean }
   | { cmd: "new_show"; force?: boolean }

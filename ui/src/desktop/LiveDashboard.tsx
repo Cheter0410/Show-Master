@@ -10,6 +10,7 @@ import { GoToBox, LogView, Notes, StatusBar } from "../components/Panels";
 import { Transport } from "../components/Transport";
 import { useApp } from "../store";
 import { ModeSwitch } from "./ModeSwitch";
+import { RehearsalBar } from "../components/RehearsalBar";
 import { COARSE_POINTER, useMedia } from "../platform";
 
 type Panel = "cues" | "clocks" | "mix" | "notes" | "log";
@@ -23,12 +24,13 @@ export function LiveDashboard({ canEdit }: { canEdit: boolean }) {
   const [panel, setPanel] = useState<Panel>("cues");
   const name = useApp((s) => s.doc?.show.name ?? "");
   const paused = useApp((s) => s.doc?.paused_all ?? false);
+  const rehearsal = useApp((s) => s.doc?.mode === "rehearsal");
   const coarse = useMedia(COARSE_POINTER);
   const compact = useMedia("(max-width: 899px), (max-height: 560px)");
   return (
-    <div className="live-screen" data-testid="live-dashboard">
+    <div className={`live-screen${rehearsal ? " is-rehearsal" : ""}`} data-testid="live-dashboard">
       <header className="live-top">
-        <span className="live-badge">LIVE</span>
+        <span className={`live-badge${rehearsal ? " rehearsal" : ""}`}>{rehearsal ? "REHEARSAL" : "LIVE"}</span>
         <span className="live-name ellipsis">{name}</span>
         {paused ? <span className="tag tag-paused big">ALL PAUSED</span> : null}
         <span className="spacer" />
@@ -40,6 +42,7 @@ export function LiveDashboard({ canEdit }: { canEdit: boolean }) {
         {canEdit ? <ModeSwitch /> : null}
         {canEdit ? <QuitButton className="live-quit" /> : null}
       </header>
+      <RehearsalBar />
       <div className="live-grid" data-panel={panel}>
         <nav className="live-tabs" role="tablist" aria-label="Panels">
           {PANELS.map((t) => (

@@ -148,7 +148,13 @@ export function subscribeModeDialog(l: () => void): () => void {
   return () => modeListeners.delete(l);
 }
 
-/** Edit→Live: run the pre-flight check and show its result first. Live→Edit: confirm if cues run. */
+/** Where "leave Live although cues run" goes (Edit or Rehearsal). */
+let leaveTo: Mode = "edit";
+export function leaveTarget(): Mode {
+  return leaveTo;
+}
+
+/** →Live: run the pre-flight check and show its result first. Live→Edit/Rehearsal: confirm if cues run. */
 export async function requestMode(mode: Mode): Promise<void> {
   const cur = getApp().doc?.mode;
   if (cur === mode) return;
@@ -158,10 +164,12 @@ export async function requestMode(mode: Mode): Promise<void> {
     return;
   }
   try {
-    await send({ cmd: "set_mode", mode: "edit" });
+    await send({ cmd: "set_mode", mode });
   } catch (e) {
-    if (errorCode(e) === "cues_running") setModeDialog("confirm_edit");
-    else toast(`Switch to Edit: ${errorText(e)}`, "error");
+    if (errorCode(e) === "cues_running") {
+      leaveTo = mode;
+      setModeDialog("confirm_edit");
+    } else toast(`Switch to ${mode === "rehearsal" ? "Rehearsal" : "Edit"}: ${errorText(e)}`, "error");
   }
 }
 
@@ -173,11 +181,11 @@ export async function confirmLive(): Promise<void> {
 }
 
 export async function forceEdit(): Promise<void> {
-  if (await run({ cmd: "set_mode", mode: "edit", force: true })) setModeDialog(null);
+  if (await run({ cmd: "set_mode", mode: leaveTo, force: true })) setModeDialog(null);
 }
 
 export function toggleMode(): void {
   const cur = getApp().doc?.mode;
   if (modeDialog) return;
-  void requestMode(cur === "live" ? "edit" : "live");
+  void requestMode(cur === "edit" ? "live" : "edit");
 }

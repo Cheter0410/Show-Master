@@ -475,7 +475,7 @@ export function SetupDialog({ onClose }: { onClose: () => void }) {
   const token = useApp((s) => s.token);
   const [tab, setTab] = useState<Tab>("audio");
   if (!doc) return null;
-  const locked = doc.mode === "live";
+  const locked = doc.mode !== "edit";
   return (
     <Modal title="Setup" onClose={onClose} wide className="setup" testId="setup">
       <div className="setup-layout">

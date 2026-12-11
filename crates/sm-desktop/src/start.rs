@@ -136,7 +136,7 @@ impl App {
         if self.kiosk_locked() {
             return;
         }
-        if self.is_live() {
+        if self.is_dashboard() {
             self.toast_error("Switch to Edit first.");
             return;
         }

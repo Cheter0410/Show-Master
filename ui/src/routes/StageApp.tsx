@@ -45,7 +45,7 @@ export function StageApp() {
         <ConnDot />
         <span className="r-title ellipsis">{show?.name ?? "Show Master"}</span>
         {paused ? <span className="tag tag-paused">PAUSED</span> : null}
-        <span className={`mode-badge ${mode}`}>{mode === "live" ? "LIVE" : "EDIT"}</span>
+        <span className={`mode-badge ${mode}`}>{mode === "live" ? "LIVE" : mode === "rehearsal" ? "REHEARSAL" : "EDIT"}</span>
         <a className="btn ghost r-switch" href={sheet} target="_blank" rel="noreferrer" data-testid="stage-sheet">
           Cue sheet
         </a>

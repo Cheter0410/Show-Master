@@ -1851,3 +1851,53 @@ fn test_lists_are_out_of_reach_in_live() {
     e.advance(4 * SR as u64);
     assert!(e.snapshot().active.iter().any(|a| a.cue == tone));
 }
+
+#[test]
+fn rehearsal_controls_nudge_again_and_pause_with_the_timecode() {
+    let (mut e, _, song) = rehearsal_show();
+    e.set_rehearsal(true);
+    let s = SR as u64;
+    e.advance(1000);
+    e.command(Command::Go { list: None }).unwrap();
+    // 10 s after GO the song (action 2.5 s after GO) is 7.5 s in.
+    e.advance(1000 + 10 * s);
+    assert_eq!(e.rehearsal_cue(), Some(song));
+    assert!((e.audio_pos(song).unwrap() - 7.5).abs() < 1e-6);
+    // +10 s: the song and the timecode jump together.
+    e.command(Command::Nudge {
+        cue: None,
+        seconds: 10.0,
+    })
+    .unwrap();
+    e.advance(1000 + 11 * s);
+    assert!((e.audio_pos(song).unwrap() - 18.5).abs() < 1e-6);
+    assert_eq!(e.snapshot().tc_position, "01:00:21:00");
+    // -5 s.
+    e.command(Command::Nudge {
+        cue: None,
+        seconds: -5.0,
+    })
+    .unwrap();
+    e.advance(1000 + 12 * s);
+    assert!((e.audio_pos(song).unwrap() - 14.5).abs() < 1e-6);
+    // Again: back to where it was last jumped to (13.5 s in).
+    e.command(Command::Again { cue: None }).unwrap();
+    e.advance(1000 + 13 * s);
+    assert!((e.audio_pos(song).unwrap() - 14.5).abs() < 1e-6);
+    assert_eq!(e.snapshot().tc_position, "01:00:17:00");
+    // Pause: the timecode pauses with it, and goes on with it.
+    e.command(Command::PauseAll).unwrap();
+    e.advance(1000 + 20 * s);
+    assert_eq!(e.snapshot().tc_position, "01:00:17:00");
+    e.command(Command::ResumeAll).unwrap();
+    e.advance(1000 + 21 * s);
+    assert_eq!(e.snapshot().tc_position, "01:00:18:00");
+    assert!((e.audio_pos(song).unwrap() - 15.5).abs() < 1e-6);
+    // Stopped: Again starts it at the last jump.
+    e.command(Command::StopAll).unwrap();
+    e.advance(1000 + 22 * s);
+    e.command(Command::Again { cue: Some(song) }).unwrap();
+    e.advance(1000 + 23 * s);
+    assert!((e.audio_pos(song).unwrap() - 14.5).abs() < 1e-6);
+    assert_eq!(e.snapshot().tc_position, "01:00:17:00");
+}

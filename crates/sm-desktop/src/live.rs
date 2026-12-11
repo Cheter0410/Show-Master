@@ -41,6 +41,8 @@ pub mod cues;
 pub mod meters;
 #[path = "live_wave.rs"]
 mod wave;
+#[path = "live_rehearsal.rs"]
+pub mod rehearsal;
 
 use crate::app::App;
 use crate::theme;
@@ -67,6 +69,10 @@ pub struct LiveState {
     confirm_reset: bool,
     /// Narrow layout: the open tools pane (`None` = folded).
     pub tools_tab: Option<ToolsTab>,
+    /// Rehearsal: the note being written (dialog open).
+    pub note_draft: Option<String>,
+    /// The rehearsal notes window is open.
+    pub notes_window: bool,
 }
 
 /// Panes of the tools strip in the narrow layout.
@@ -90,6 +96,8 @@ impl Default for LiveState {
             notes_focused: false,
             confirm_reset: false,
             tools_tab: None,
+            note_draft: None,
+            notes_window: false,
         }
     }
 }
@@ -152,6 +160,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let banner = Rect::from_min_size(r.min, Vec2::new(r.width(), 52.0));
         alarm_banner(app, ui, banner);
         r.min.y = banner.bottom() + GAP;
+    }
+
+    // Rehearsal: its controls across the top, an orange frame around it all.
+    if app.is_rehearsal() {
+        let bar = Rect::from_min_size(
+            r.min,
+            Vec2::new(r.width(), rehearsal::height(app.screen.touch)),
+        );
+        rehearsal::bar(app, ui, bar);
+        r.min.y = bar.bottom() + GAP;
+        ui.painter().rect_stroke(
+            full,
+            4.0,
+            egui::Stroke::new(2.0, theme::REHEARSAL),
+            egui::StrokeKind::Inside,
+        );
     }
 
     if app.screen.narrow() {
@@ -283,7 +307,7 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
             .show
             .cue_lists
             .iter()
-            .filter(|l| !l.test)
+            .filter(|l| !(app.is_live() && l.test))
             .collect();
         let mut chosen = None;
         if lists.len() > 1 {

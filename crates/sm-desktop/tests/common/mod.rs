@@ -213,7 +213,7 @@ fn demo_show(dir: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-fn write_wav(path: &std::path::Path, secs: f32) {
+pub fn write_wav(path: &std::path::Path, secs: f32) {
     let frames = (48_000.0 * secs) as u32;
     let mut out = Vec::new();
     let data_len = frames * 4;

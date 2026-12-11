@@ -10,7 +10,7 @@ import { CueTable } from "./CueTable";
 import type { FileMode } from "./FileBrowser";
 import { Inspector } from "./Inspector";
 import { LiveDashboard } from "./LiveDashboard";
-import { ModeDialogs, RehearsalBanner } from "./ModeSwitch";
+import { ModeDialogs } from "./ModeSwitch";
 import { SetupDialog } from "./Setup";
 import { saveShow, Toolbar } from "./Toolbar";
 
@@ -136,11 +136,10 @@ export function DesktopApp() {
 
   return (
     <>
-      {mode === "live" ? (
+      {mode !== "edit" ? (
         <LiveDashboard canEdit />
       ) : (
         <div className="desk" data-testid="edit-screen">
-          <RehearsalBanner />
           <Toolbar onSetup={() => setSetup(true)} fileDialog={fileDialog} setFileDialog={setFileDialog} />
           <main className="desk-main">
             {listTabs}

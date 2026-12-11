@@ -61,7 +61,8 @@ enum Pending {
 
 enum Modal {
     Preflight(Vec<Issue>),
-    LeaveLive,
+    /// Leaving Live (to Edit or Rehearsal) while cues run.
+    LeaveLive(Mode),
     Unsaved(Pending),
     Recovery,
     Update,
@@ -266,6 +267,11 @@ impl App {
         self.mode() == Mode::Live
     }
 
+    /// Live or rehearsal: the dashboard, no structural editing.
+    pub fn is_dashboard(&self) -> bool {
+        self.mode() != Mode::Edit
+    }
+
     /// The cue list shown in the main area.
     /// What GO does first when loops play in the current list: "RELEASE <NAME>" for the loop it
     /// releases (GO then only releases; the next cue starts with the next GO).
@@ -299,7 +305,7 @@ impl App {
     }
 
     pub fn is_rehearsal(&self) -> bool {
-        !self.is_live() && self.client.state.rehearsal
+        self.mode() == Mode::Rehearsal
     }
 
     // ------------------------------------------------------------------
@@ -399,11 +405,12 @@ impl App {
                     Err(e) => app.toast_error(App::error_text(&e)),
                 });
             }
-            Mode::Edit if self.is_live() => {
-                self.cmd_then(json!({ "cmd": "set_mode", "mode": "edit" }), |app, r| {
+            Mode::Edit | Mode::Rehearsal if self.mode() != mode => {
+                let name = if mode == Mode::Rehearsal { "rehearsal" } else { "edit" };
+                self.cmd_then(json!({ "cmd": "set_mode", "mode": name }), move |app, r| {
                     if let Err(e) = r {
                         if e == "cues_running" {
-                            app.modal = Some(Modal::LeaveLive);
+                            app.modal = Some(Modal::LeaveLive(mode));
                         } else {
                             app.toast_error(App::error_text(&e));
                         }
@@ -451,7 +458,7 @@ impl App {
 
     /// Add audio cues for files (after the selection), selecting the last new one.
     pub fn add_audio_cues(&mut self, files: Vec<PathBuf>) {
-        if self.is_live() {
+        if self.is_dashboard() {
             self.toast_error(Self::error_text("live_mode"));
             return;
         }
@@ -900,7 +907,8 @@ impl App {
             .map(|(k, v)| (Self::normalize_combo(k), v.clone()))
             .collect();
         let typing = ctx.egui_wants_keyboard_input() || self.was_typing;
-        let live = self.is_live();
+        let live = self.is_dashboard();
+        let strict_live = self.is_live();
         let delete_action = "delete".to_string();
         let mut fired = Vec::new();
         ctx.input_mut(|i| {
@@ -929,7 +937,7 @@ impl App {
                     return true;
                 };
                 // While typing only Escape (panic) counts, and only in live mode.
-                if typing && !(*key == Key::Escape && live) {
+                if typing && !(*key == Key::Escape && strict_live) {
                     return true;
                 }
                 if !*repeat {
@@ -1019,7 +1027,7 @@ impl App {
     }
 
     pub fn run_action(&mut self, action: &str) {
-        let editing = !self.is_live();
+        let editing = !self.is_dashboard();
         match action {
             "copy" if editing => self.copy_selection(false),
             "cut" if editing => self.copy_selection(true),
@@ -1057,7 +1065,7 @@ impl App {
                 }
             }
             "toggle_mode" if self.kiosk_locked() => {}
-            "toggle_mode" => self.request_mode(if self.is_live() {
+            "toggle_mode" => self.request_mode(if self.is_dashboard() {
                 Mode::Edit
             } else {
                 Mode::Live
@@ -1394,13 +1402,14 @@ impl App {
         });
         egui::Panel::bottom("status_bar").show(ui, |ui| self.status_bar(ui));
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.is_live() {
+            if self.is_dashboard() {
                 crate::live::show(self, ui);
             } else {
                 crate::edit::show(self, ui);
             }
         });
         crate::setup::show(self, &ctx);
+        crate::live::rehearsal::windows(self, &ctx);
         if let Some(t) = self.to_clipboard.take() {
             ctx.copy_text(t);
         }
@@ -1558,7 +1567,7 @@ impl App {
                         .size(16.0),
                 )
                 .on_hover_text(
-                    "Rehearsal: the timecode follows jumps in audio cues; test lists are available",
+                    "Rehearsal: the timecode follows jumps in audio cues; test lists are there",
                 );
             }
             if self.kiosk_locked() {
@@ -1723,45 +1732,44 @@ impl App {
     }
 
     fn mode_switch(&mut self, ui: &mut egui::Ui) {
-        let live = self.is_live();
-        let pill = |text: &str, on: bool, color: Color32| {
+        let mode = self.mode();
+        let pill = |text: &str, on: bool, color: Color32, ink: Color32| {
             let t = RichText::new(text).strong();
             if on {
-                egui::Button::new(t.color(Color32::WHITE)).fill(color)
+                egui::Button::new(t.color(ink)).fill(color)
             } else {
                 egui::Button::new(t)
             }
         };
         // Right-to-left layout: LIVE is added first.
         if ui
-            .add(pill("LIVE", live, theme::LIVE))
+            .add(pill("LIVE", mode == Mode::Live, theme::LIVE, Color32::WHITE))
             .on_hover_text("Switch to Live mode (runs the pre-flight check)")
             .clicked()
-            && !live
         {
             self.request_mode(Mode::Live);
         }
-        if ui.add(pill("EDIT", !live, theme::EDIT)).clicked() && live {
-            self.request_mode(Mode::Edit);
+        if ui
+            .add(pill(
+                "REHEARSAL",
+                mode == Mode::Rehearsal,
+                theme::REHEARSAL,
+                Color32::BLACK,
+            ))
+            .on_hover_text(
+                "Rehearse the show: the live dashboard with rehearsal controls (jump, markers, \
+                 again, notes); the timecode follows every jump; test lists are there; quick \
+                 edits only",
+            )
+            .clicked()
+        {
+            self.request_mode(Mode::Rehearsal);
         }
-        if !live {
-            let on = self.client.state.rehearsal;
-            let t = RichText::new("REHEARSAL").strong();
-            let b = if on {
-                egui::Button::new(t.color(Color32::BLACK)).fill(theme::REHEARSAL)
-            } else {
-                egui::Button::new(t)
-            };
-            if ui
-                .add(b)
-                .on_hover_text(
-                    "Rehearsal (part of Edit): jumps in audio cues and markers move the \
-                     timecode with them. Going Live switches it off.",
-                )
-                .clicked()
-            {
-                self.cmd(json!({ "cmd": "set_rehearsal", "on": !on }));
-            }
+        if ui
+            .add(pill("EDIT", mode == Mode::Edit, theme::EDIT, Color32::WHITE))
+            .clicked()
+        {
+            self.request_mode(Mode::Edit);
         }
     }
 
@@ -2053,15 +2061,20 @@ impl App {
                         }
                     });
                 }
-                Modal::LeaveLive => {
+                Modal::LeaveLive(to) => {
+                    let (name, text) = if *to == Mode::Rehearsal {
+                        ("rehearsal", "Switch to Rehearsal")
+                    } else {
+                        ("edit", "Switch to Edit")
+                    };
                     ui.heading("Cues are running");
-                    ui.label("Switch to Edit mode anyway? The cues keep playing.");
+                    ui.label(format!("{text} anyway? The cues keep playing."));
                     ui.horizontal(|ui| {
                         if ui.button("Stay live").clicked() {
                             keep = false;
                         }
-                        if ui.button("Switch to Edit").clicked() {
-                            self.cmd(json!({ "cmd": "set_mode", "mode": "edit", "force": true }));
+                        if ui.button(text).clicked() {
+                            self.cmd(json!({ "cmd": "set_mode", "mode": name, "force": true }));
                             keep = false;
                         }
                     });
