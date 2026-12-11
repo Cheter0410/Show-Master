@@ -46,6 +46,11 @@ impl ClockMap {
         }
     }
 
+    /// Has it seen the audio clock yet?
+    pub fn ready(&self) -> bool {
+        self.best.is_some()
+    }
+
     /// Audio clock frame rendered at `at` (inverse of [`ClockMap::instant_of`]).
     pub fn frame_of(&self, at: Instant) -> u64 {
         let offset = self.best.map(|b| b.0).unwrap_or(0.0);

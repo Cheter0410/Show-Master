@@ -48,6 +48,10 @@ pub struct Io {
     mtc: MtcGenerator,
     mtc_port: Option<String>,
     clock: ClockMap,
+    /// Engine samples to the instants they are *heard* (the output's latency
+    /// later than `clock`): outgoing timecode and cues meet the sound, and
+    /// incoming timecode is matched to what is heard.
+    heard: ClockMap,
     /// Engine time = `base` + device clock (the device clock restarts at 0
     /// whenever the stream is reopened; engine time never goes backwards).
     base: u64,
@@ -139,6 +143,7 @@ impl Io {
             mtc: MtcGenerator::new(sr),
             mtc_port: None,
             clock: ClockMap::new(sr),
+            heard: ClockMap::new(sr),
             base: 0,
             voices: HashMap::new(),
             opening: HashMap::new(),
@@ -177,6 +182,9 @@ impl Io {
     pub fn now(&mut self) -> u64 {
         let c = self.audio.controller.clock();
         self.clock.observe(c, Instant::now());
+        if let Some((sample, at)) = self.audio.heard() {
+            self.heard.observe(sample, at);
+        }
         self.base + c
     }
 
@@ -236,7 +244,8 @@ impl Io {
     /// Everything received on the inputs since the last call, stamped in
     /// engine time. Never blocks.
     pub fn poll_inputs(&mut self) -> crate::inputs::InputBatch {
-        self.inputs.poll(&self.clock, self.base)
+        let heard = if self.heard.ready() { &self.heard } else { &self.clock };
+        self.inputs.poll(&self.clock, heard, self.base)
     }
 
     pub fn input_status(&self) -> crate::inputs::InputStatus {
@@ -334,6 +343,14 @@ impl Io {
 
     pub fn reset_clip(&self) {
         self.audio.controller.reset_clip();
+    }
+
+    /// When an action at local sample `frame` goes out: when that sample is heard.
+    fn due(&self, frame: u64) -> Instant {
+        match self.heard.ready() {
+            true => self.heard.instant_of(frame),
+            false => self.clock.instant_of(frame),
+        }
     }
 
     fn local(&self, frame: u64) -> u64 {
@@ -528,7 +545,7 @@ impl Io {
                     result
                 }
                 Action::Midi { at, port, bytes } => {
-                    let due = self.clock.instant_of(self.local(at));
+                    let due = self.due(self.local(at));
                     self.midi.send_at(due, &port, bytes);
                     Ok(())
                 }
@@ -538,7 +555,7 @@ impl Io {
                     bytes,
                     summary,
                 } => {
-                    let due = self.clock.instant_of(self.local(at));
+                    let due = self.due(self.local(at));
                     self.http.send_at(due, addr, bytes, summary);
                     Ok(())
                 }
@@ -549,13 +566,13 @@ impl Io {
                     summary,
                     seconds,
                 } => {
-                    let due = self.clock.instant_of(self.local(at));
+                    let due = self.due(self.local(at));
                     let fade = std::time::Duration::from_secs_f64(seconds.clamp(0.0, 3600.0));
                     self.music.send_at(due, app, script, summary, fade);
                     Ok(())
                 }
                 Action::Osc { at, target, bytes } => {
-                    let due = self.clock.instant_of(self.local(at));
+                    let due = self.due(self.local(at));
                     self.midi
                         .send_at(due, &format!("{}{target}", crate::midi::OSC_PREFIX), bytes);
                     Ok(())
@@ -619,7 +636,8 @@ impl Io {
         log.extend(self.music.take_errors());
         // MTC runs on the same clock as everything else.
         let until = self.local(logical_now);
-        let (mtc, midi, clock, port) = (&mut self.mtc, &mut self.midi, &self.clock, &self.mtc_port);
+        let clock = if self.heard.ready() { &self.heard } else { &self.clock };
+        let (mtc, midi, port) = (&mut self.mtc, &mut self.midi, &self.mtc_port);
         mtc.advance(until, &mut |sample, bytes| {
             if let Some(port) = port {
                 midi.send_at(clock.instant_of(sample), port, bytes.to_vec());

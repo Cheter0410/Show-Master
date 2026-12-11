@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0
+
+- Timecode out is now timed to the sound: MIDI timecode leaves when the audio of that moment is
+  heard, not when it is rendered. Before, MTC ran ahead by about two audio buffers (20 ms at 512
+  samples, 43 ms at 1024), so a click following it (Maestro) came that much too early. MIDI, OSC,
+  HTTP and music cues go out with the sound too.
+- Following external timecode (MTC or LTC): the audio is matched to what is *heard* at that
+  timecode, the lock is timed by the least late of the lock frames, and while locked the position
+  follows the earliest arrivals (network delay is only ever late). It is corrected beyond 2 ms
+  instead of a quarter frame (10 ms at 25 fps).
+- New cue type **Maestro**: start a song of Maestro's set list (by number), GO, stop, next or
+  previous song, PANIC and resume timecode – on this computer or another one. It is an OSC cue to
+  Maestro's remote control (UDP 7481), like the Lantern cue; Maestro takes it when "Take commands
+  over HTTP and OSC" is on.
+
 ## 1.1.2
 
 - macOS: the microphone indicator no longer flashes while Show Master is open. The audio device

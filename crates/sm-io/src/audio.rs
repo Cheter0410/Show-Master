@@ -307,6 +307,12 @@ impl AudioSystem {
         self.stream.cpu_load()
     }
 
+    /// The newest (engine sample, instant it is heard), see
+    /// [`sm_audio::OutputStream::heard`].
+    pub fn heard(&self) -> Option<(u64, std::time::Instant)> {
+        self.stream.heard()
+    }
+
     pub fn set_transport(&mut self, t: TcTransport) {
         if self.ltc_tx.push(t).is_err() {
             tracing::warn!("LTC transport queue full");

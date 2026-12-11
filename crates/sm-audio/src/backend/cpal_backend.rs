@@ -140,6 +140,12 @@ fn choose_config(
         })
 }
 
+/// How long until the first sample of this buffer is heard, as cpal reports it.
+fn latency(i: &cpal::OutputCallbackInfo) -> std::time::Duration {
+    let t = i.timestamp();
+    t.playback.duration_since(&t.callback).unwrap_or_default()
+}
+
 fn build_stream(
     device: &cpal::Device,
     req: &StreamRequest,
@@ -169,13 +175,17 @@ fn build_stream(
     let stream = match format {
         SampleFormat::F32 => device.build_output_stream(
             &config,
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| driver.process(data, channels),
+            move |data: &mut [f32], i: &cpal::OutputCallbackInfo| {
+                driver.stamp(latency(i));
+                driver.process(data, channels);
+            },
             on_error,
             None,
         ),
         SampleFormat::I32 => device.build_output_stream(
             &config,
-            move |data: &mut [i32], _: &cpal::OutputCallbackInfo| {
+            move |data: &mut [i32], i: &cpal::OutputCallbackInfo| {
+                driver.stamp(latency(i));
                 for chunk in data.chunks_mut(scratch.len()) {
                     let s = &mut scratch[..chunk.len()];
                     driver.process(s, channels);
@@ -189,7 +199,8 @@ fn build_stream(
         ),
         SampleFormat::I16 => device.build_output_stream(
             &config,
-            move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
+            move |data: &mut [i16], i: &cpal::OutputCallbackInfo| {
+                driver.stamp(latency(i));
                 for chunk in data.chunks_mut(scratch.len()) {
                     let s = &mut scratch[..chunk.len()];
                     driver.process(s, channels);
@@ -203,7 +214,8 @@ fn build_stream(
         ),
         SampleFormat::U16 => device.build_output_stream(
             &config,
-            move |data: &mut [u16], _: &cpal::OutputCallbackInfo| {
+            move |data: &mut [u16], i: &cpal::OutputCallbackInfo| {
+                driver.stamp(latency(i));
                 for chunk in data.chunks_mut(scratch.len()) {
                     let s = &mut scratch[..chunk.len()];
                     driver.process(s, channels);
@@ -410,6 +422,10 @@ impl OutputStream for CpalStream {
 
     fn error(&self) -> Option<String> {
         self.status.error()
+    }
+
+    fn heard(&self) -> Option<(u64, std::time::Instant)> {
+        self.status.heard()
     }
 }
 

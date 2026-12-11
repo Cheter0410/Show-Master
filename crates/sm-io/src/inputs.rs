@@ -210,7 +210,9 @@ impl Inputs {
     }
 
     /// Collect everything received since the last call.
-    pub fn poll(&mut self, clock: &ClockMap, base: u64) -> InputBatch {
+    /// `clock`: engine samples as rendered (MIDI triggers); `heard`: as heard
+    /// (timecode, so the sound meets it).
+    pub fn poll(&mut self, clock: &ClockMap, heard: &ClockMap, base: u64) -> InputBatch {
         let mut batch = InputBatch::default();
         for m in self.midi.take_messages() {
             let level = if m.ends_with("connected") {
@@ -236,6 +238,7 @@ impl Inputs {
             }
         }
         let to_engine = |at: Instant| base + clock.frame_of(at);
+        let heard_at = |at: Instant| base + heard.frame_of(at);
         let rate = self.rate;
         let day = rate.frames_per_day();
         for m in self.midi.drain() {
@@ -253,6 +256,7 @@ impl Inputs {
             if !self.mtc_from(&m.port) {
                 continue;
             }
+            let frame = heard_at(m.at);
             let (tc, code, stopped) = match self.mtc.push(&m.bytes, frame) {
                 Some(MtcEvent::Frame {
                     timecode,
@@ -300,7 +304,7 @@ impl Inputs {
             });
         }
         if let Some(ltc) = self.ltc.as_mut() {
-            let (obs, log) = ltc.poll(rate, clock.sample_rate(), to_engine);
+            let (obs, log) = ltc.poll(rate, clock.sample_rate(), heard_at);
             batch.tc.extend(obs.into_iter().map(TcInEvent::Frame));
             batch.log.extend(log.into_iter().map(|m| ("warn", m)));
             self.ltc_peak = self.ltc_peak.max(ltc.take_peak());

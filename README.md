@@ -99,7 +99,7 @@ Eine neue Version veröffentlichen: siehe [`docs/release-anleitung.md`](docs/rel
 
 - **Cue-Liste mit Playhead.** GO feuert den Cue am Playhead („NEXT“) und rückt weiter. GO ist
   gegen Doppelauslösung entprellt. Alles, was ein GO gemeinsam startet, beginnt auf demselben Sample.
-- **Cue-Typen:** Audio, Fade, MIDI (inkl. SysEx und MSC), OSC (an Pult, QLab, Resolume, Companion …), HTTP (Beamer, Steckdosen, Web-APIs), Music (Apple Music oder Spotify für Pre-/Aftershow-Musik, nur macOS), Timecode, Control (Start/Stop/Pause/Resume/
+- **Cue-Typen:** Audio, Fade, MIDI (inkl. SysEx und MSC), OSC (an Pult, QLab, Resolume, Companion …), HTTP (Beamer, Steckdosen, Web-APIs), Music (Apple Music oder Spotify für Pre-/Aftershow-Musik, nur macOS), Maestro (Song der Setlist starten, GO, Stop, PANIC – per OSC an Maestro), Timecode, Control (Start/Stop/Pause/Resume/
   Load-to-Time/Arm/Disarm/GoTo/Reset), Group (parallel, Playlist, Random), Memo.
 - **Kopieren / Einfügen / Vorlagen:** Cues mit Strg/Cmd+C kopieren und in derselben oder einer anderen
   Show (auch in einem zweiten Show-Master-Fenster) mit Strg/Cmd+V einfügen; Audiopfade und Fade-/Control-

@@ -247,3 +247,33 @@ fn backends_enumerate_without_hardware() {
     );
     assert!(err.is_err(), "unknown device is rejected");
 }
+
+/// The audio thread tells when a sample is heard: the first sample of the
+/// buffer being rendered, now plus the output's latency (none here).
+#[test]
+fn the_stream_reports_when_its_samples_are_heard() {
+    let (ctl, renderer) = engine(EngineConfig::new(48_000, 2));
+    let stream = NullBackend::new()
+        .open(
+            StreamRequest {
+                device_id: None,
+                sample_rate: 48_000,
+                channels: 2,
+                buffer_frames: Some(480),
+            },
+            renderer,
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let mut worst = Duration::ZERO;
+    for _ in 0..50 {
+        let (sample, at) = stream.heard().unwrap();
+        assert_eq!(sample % 480, 0, "a buffer starts there");
+        // The clock is past that buffer by at most one buffer (10 ms).
+        assert!(ctl.clock() >= sample && ctl.clock() - sample <= 2 * 480);
+        // It was stamped when that buffer began: at most a buffer ago.
+        worst = worst.max(Instant::now().saturating_duration_since(at));
+        std::thread::sleep(Duration::from_millis(7));
+    }
+    assert!(worst < Duration::from_millis(25), "{worst:?}");
+}

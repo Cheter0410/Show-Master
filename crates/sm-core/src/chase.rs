@@ -7,7 +7,9 @@
 //!
 //! * **Lock** after `lock_frames` consecutive frames that are consistent
 //!   with each other (each one where the previous one predicts it, within
-//!   half a frame). The transport is anchored at the latest observation.
+//!   half a frame). The transport is anchored at the latest frame, timed by
+//!   the earliest-arriving of those frames: arrival is only ever late
+//!   (network, scheduling), so the least late one is the most exact.
 //! * While locked, an observation within one frame of the running transport
 //!   is accepted as is (no correction: sub-frame jitter of the input is
 //!   ignored). A larger deviation must be confirmed by a second observation
@@ -21,10 +23,11 @@
 //!   transport at that position immediately. An LTC source that repeats a
 //!   still frame is treated the same way.
 //! * **Varispeed:** while locked, a straight line is fitted through the
-//!   recent observations (least squares, which removes the arrival jitter).
-//!   When the running transport is more than [`FINE_FRAMES`] away from the
+//!   recent observations (least squares for the speed), moved onto the
+//!   earliest arrivals (the line every frame would have if none were late).
+//!   When the running transport is more than [`FINE_SECS`] away from the
 //!   fitted line it is re-anchored on it, so a source that runs a few
-//!   percent fast or slow is followed within a quarter frame. The fitted
+//!   percent fast or slow is followed within milliseconds. The fitted
 //!   speed is reported ([`Chaser::speed`]).
 //! * **Reverse:** a source running backwards stops the transport and moves
 //!   its (stopped) position along; nothing fires. When it runs forward again
@@ -89,8 +92,11 @@ pub const JUMP_FRAMES: f64 = 4.0;
 pub const REANCHOR_FRAMES: f64 = 1.0;
 /// Two observations are consistent when they agree within this many frames.
 const CONSISTENT_FRAMES: f64 = 0.5;
-/// The running transport is re-anchored on the fitted line beyond this.
-pub const FINE_FRAMES: f64 = 0.25;
+/// The running transport is re-anchored on the fitted line beyond this
+/// (seconds): a click or a cue follows the source within 2 ms.
+pub const FINE_SECS: f64 = 0.002;
+/// Share of the fit window, the earliest arrivals, the line is moved onto.
+const EARLY_SHARE: f64 = 0.25;
 /// Observations in the varispeed fit (and the minimum to use it).
 const FIT_MAX: usize = 48;
 const FIT_MIN: usize = 8;
@@ -128,6 +134,8 @@ pub struct Chaser {
     transport: Option<TcTransport>,
     /// Lock candidate and the number of consistent frames seen so far.
     cand: Option<(TcObservation, u32)>,
+    /// The consistent frames of the lock candidate (the least late one times the lock).
+    run: Vec<TcObservation>,
     /// A deviating observation waiting for confirmation.
     pending: Option<TcObservation>,
     last_good: Option<u64>,
@@ -153,6 +161,7 @@ impl Chaser {
             status: TcStatus::NoSignal,
             transport: None,
             cand: None,
+            run: Vec::new(),
             pending: None,
             last_good: None,
             prev: None,
@@ -208,11 +217,26 @@ impl Chaser {
         }
     }
 
+    /// The transport at `last`, timed by the least late frame of the lock run.
+    fn earliest(&self, last: TcObservation) -> TcTransport {
+        let len = self.frame_len();
+        let at = self
+            .run
+            .iter()
+            .map(|o| o.at as f64 + self.rel(last.frame, o.frame) as f64 * len)
+            .fold(last.at as f64, f64::min);
+        TcTransport {
+            anchor_sample: at.round().max(0.0) as u64,
+            ..self.running(last)
+        }
+    }
+
     /// Suspend following (PANIC, `tc_stop`, `tc_pause`).
     pub fn hold(&mut self) {
         self.status = TcStatus::Held;
         self.transport = None;
         self.cand = None;
+        self.run.clear();
         self.pending = None;
         self.reset_fit();
     }
@@ -250,8 +274,14 @@ impl Chaser {
             return None;
         }
         let slope = sxy / sxx;
+        // Late arrivals lie below the line (fewer frames than due at their
+        // sample): move it up onto the earliest arrivals.
+        let mut above: Vec<f64> = pts.iter().map(|(x, y)| y - (my + slope * (x - mx))).collect();
+        above.sort_by(|a, b| b.total_cmp(a));
+        let k = ((above.len() as f64 * EARLY_SHARE).ceil() as usize).clamp(1, above.len());
+        let lift = above.iter().take(k).sum::<f64>() / k as f64;
         let x = at as f64 - first.at as f64;
-        Some((my + slope * (x - mx), slope))
+        Some((my + lift + slope * (x - mx), slope))
     }
 
     /// Resume following after [`Chaser::hold`].
@@ -300,6 +330,7 @@ impl Chaser {
             if self.back >= 2 || self.status == TcStatus::Reverse {
                 self.transport = None;
                 self.cand = None;
+                self.run.clear();
                 self.pending = None;
                 self.reset_fit();
                 self.status = TcStatus::Reverse;
@@ -364,7 +395,7 @@ impl Chaser {
         let running = self.rel(t.anchor_frame, first.frame) as f64
             + (obs.at as f64 - t.anchor_sample as f64) / len;
         let off = pos - running;
-        if off.abs() <= FINE_FRAMES {
+        if off.abs() * len <= FINE_SECS * f64::from(self.sr) {
             return ChaseStep::Nothing;
         }
         let whole = pos.floor();
@@ -389,11 +420,19 @@ impl Chaser {
             {
                 n.saturating_add(self.rel(obs.frame, c.frame) as u32)
             }
-            _ => 1,
+            _ => {
+                self.run.clear();
+                1
+            }
         };
+        self.run.push(obs);
+        if self.run.len() > 100 {
+            self.run.remove(0);
+        }
         if count >= self.lock_frames {
-            let t = self.running(obs);
+            let t = self.earliest(obs);
             self.cand = None;
+            self.run.clear();
             self.pending = None;
             self.transport = Some(t);
             self.last_good = Some(obs.at);
@@ -421,6 +460,7 @@ impl Chaser {
         self.reset_fit();
         self.transport = None;
         self.cand = None;
+        self.run.clear();
         self.pending = None;
         self.status = TcStatus::Stopped;
         ChaseStep::Stop(frame % self.rate.frames_per_day())
@@ -451,6 +491,7 @@ impl Chaser {
             if let Some((c, _)) = self.cand {
                 if now.saturating_sub(c.at) >= self.freewheel.max(u64::from(self.sr) / 2) {
                     self.cand = None;
+                    self.run.clear();
                     self.status = TcStatus::NoSignal;
                 }
             }
@@ -624,15 +665,74 @@ mod varispeed_tests {
     }
 
     #[test]
-    fn follows_a_source_running_two_percent_fast_within_a_quarter_frame() {
+    fn follows_a_source_running_two_percent_fast_within_milliseconds() {
         let (c, worst) = run(1.02, 40, 400);
         assert_eq!(c.status(), TcStatus::Locked);
-        assert!(worst < FINE_FRAMES + 0.1, "worst error {worst:.3} frames");
+        assert!(worst < FINE_SECS * 25.0 + 0.05, "worst error {worst:.3} frames");
         let speed = c.speed().unwrap();
         assert!((speed - 1.02).abs() < 0.002, "speed {speed}");
         let (c, worst) = run(0.97, 40, 400);
-        assert!(worst < FINE_FRAMES + 0.1, "slow source: {worst:.3}");
+        assert!(worst < FINE_SECS * 25.0 + 0.05, "slow source: {worst:.3}");
         assert!((c.speed().unwrap() - 0.97).abs() < 0.002);
+    }
+
+    /// Arrival delays of a network: never early, mostly a little late, now
+    /// and then much later (0 .. `max` samples, a fixed pseudo-random mix).
+    fn late(i: u64, max: u64) -> u64 {
+        let r = (i.wrapping_mul(2_654_435_761) >> 7) % 1000;
+        match r {
+            0..=599 => r * max / 6000,       // 0 .. 10 % of max
+            600..=939 => (r - 600) * max / 1000, // up to a third
+            _ => max * (r - 900) / 100,      // the odd very late one
+        }
+        .min(max)
+    }
+
+    #[test]
+    fn locks_on_the_least_late_frame() {
+        let mut c = Chaser::new(FrameRate::F25, SR, 4, 2000);
+        // Frames 0..3 start every 1920 samples; they arrive 150, 9, 240, 96 samples late.
+        let delays = [150u64, 9, 240, 96];
+        let mut lock = None;
+        for (i, d) in delays.iter().enumerate() {
+            let step = c.observe(TcObservation {
+                frame: 500 + i as u64,
+                at: 10_000 + i as u64 * 1920 + d,
+            });
+            if let ChaseStep::Lock(t) = step {
+                lock = Some(t);
+            }
+        }
+        let t = lock.unwrap();
+        // Frame 503 truly starts at 10_000 + 3 * 1920; 9 samples late is the best seen.
+        assert_eq!(t.anchor_frame, 503);
+        assert_eq!(t.anchor_sample, 10_000 + 3 * 1920 + 9);
+    }
+
+    #[test]
+    fn network_delay_does_not_move_the_timecode() {
+        // Up to 20 ms late, never early: the transport stays within 1 ms of
+        // the source and is seldom re-anchored.
+        let mut c = Chaser::new(FrameRate::F25, SR, 4, 2000);
+        let len = f64::from(SR) / 25.0;
+        let (mut worst, mut reanchors) = (0.0f64, 0);
+        for i in 0..1500u64 {
+            let true_at = 10_000.0 + i as f64 * len;
+            let at = true_at as u64 + late(i, 960);
+            if matches!(
+                c.observe(TcObservation { frame: 1000 + i, at }),
+                ChaseStep::Reanchor(..)
+            ) {
+                reanchors += 1;
+            }
+            if i > 60 {
+                let t = c.running_transport().unwrap();
+                let pos = t.anchor_frame as f64 + (true_at - t.anchor_sample as f64) / len;
+                worst = worst.max((pos - (1000 + i) as f64).abs() * len / f64::from(SR));
+            }
+        }
+        assert!(worst < 0.001, "{:.2} ms off", worst * 1000.0);
+        assert!(reanchors <= 3, "{reanchors} re-anchors");
     }
 
     #[test]

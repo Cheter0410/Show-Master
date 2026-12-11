@@ -90,6 +90,7 @@ impl AudioBackend for NullBackend {
                 let mut epoch = Instant::now();
                 let mut blocks: u64 = 0;
                 while !stop2.load(Ordering::Acquire) {
+                    driver.stamp(Duration::ZERO);
                     driver.process(&mut buf, channels);
                     blocks += 1;
                     let due =
@@ -132,6 +133,10 @@ impl OutputStream for NullStream {
 
     fn error(&self) -> Option<String> {
         self.status.error()
+    }
+
+    fn heard(&self) -> Option<(u64, Instant)> {
+        self.status.heard()
     }
 }
 

@@ -91,11 +91,12 @@ async fn backup_follows_the_main() {
     // GO on the main moves the backup's playhead too.
     let before = backup.state()["playheads"].clone();
     cmd(&main, json!({ "cmd": "go" })).await.unwrap();
-    wait("backup playhead moved", || {
-        backup.state()["playheads"] != before
+    // Moved, and where the main is (an earlier sync may arrive first).
+    wait("backup playhead follows", || {
+        let b = backup.state()["playheads"].clone();
+        b != before && b == main.state()["playheads"]
     })
     .await;
-    assert_eq!(backup.state()["playheads"], main.state()["playheads"]);
     // Live mode follows.
     cmd(
         &main,

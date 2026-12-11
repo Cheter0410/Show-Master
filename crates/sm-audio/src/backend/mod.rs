@@ -10,9 +10,9 @@
 //! [`Renderer::render`](crate::Renderer::render) in a loop.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -104,6 +104,11 @@ pub trait OutputStream: Send {
     /// A device error or a caught panic of the audio callback, if any
     /// happened. After a callback panic the stream outputs silence.
     fn error(&self) -> Option<String>;
+    /// The newest (engine sample, instant it is heard) pair the audio
+    /// thread reported; see [`StreamStatus::heard`].
+    fn heard(&self) -> Option<(u64, Instant)> {
+        None
+    }
 }
 
 /// All backends available in this build, real hosts first, the null
@@ -128,6 +133,13 @@ pub(crate) struct StreamStatus {
     load: AtomicU32,
     panicked: AtomicBool,
     error: Mutex<Option<String>>,
+    /// Seqlock around (`sample`, `heard`): odd while the audio thread writes.
+    turn: AtomicU64,
+    /// First engine sample of the buffer being rendered.
+    sample: AtomicU64,
+    /// When it is heard: nanoseconds after `base` (0 = not yet).
+    heard: AtomicU64,
+    base: Instant,
 }
 
 impl StreamStatus {
@@ -136,7 +148,43 @@ impl StreamStatus {
             load: AtomicU32::new(0),
             panicked: AtomicBool::new(false),
             error: Mutex::new(None),
+            turn: AtomicU64::new(0),
+            sample: AtomicU64::new(0),
+            heard: AtomicU64::new(0),
+            base: Instant::now(),
         }
+    }
+
+    /// Called by the audio thread before rendering a buffer whose first
+    /// sample is `sample` and is heard `latency` from now. Lock-free.
+    fn stamp(&self, sample: u64, latency: Duration) {
+        let ns = (self.base.elapsed() + latency).as_nanos() as u64;
+        let turn = self.turn.load(Ordering::Relaxed);
+        self.turn.store(turn.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        self.sample.store(sample, Ordering::Relaxed);
+        self.heard.store(ns.max(1), Ordering::Relaxed);
+        self.turn.store(turn.wrapping_add(2), Ordering::Release);
+    }
+
+    /// The newest (engine sample, instant it is heard): the output's
+    /// latency as the backend reports it (cpal: the buffer, plus a buffer
+    /// in flight), so outgoing timecode and cues meet the sound.
+    pub(crate) fn heard(&self) -> Option<(u64, Instant)> {
+        for _ in 0..4 {
+            let t0 = self.turn.load(Ordering::Acquire);
+            if t0 % 2 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let sample = self.sample.load(Ordering::Relaxed);
+            let ns = self.heard.load(Ordering::Relaxed);
+            fence(Ordering::Acquire);
+            if self.turn.load(Ordering::Relaxed) == t0 {
+                return (ns > 0).then(|| (sample, self.base + Duration::from_nanos(ns)));
+            }
+        }
+        None
     }
 
     pub(crate) fn cpu_load(&self) -> f32 {
@@ -176,6 +224,11 @@ impl Driver {
             poisoned: false,
             load: 0.0,
         }
+    }
+
+    /// Before a device buffer: its first sample is heard `latency` from now.
+    pub(crate) fn stamp(&self, latency: Duration) {
+        self.status.stamp(self.renderer.clock(), latency);
     }
 
     /// Render one device buffer. Never panics; after a panic inside the
