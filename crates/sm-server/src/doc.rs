@@ -138,7 +138,7 @@ impl EditCommand {
             };
             obj.iter().all(|(k, v)| match k.as_str() {
                 "number" | "name" | "notes" | "color" | "armed" | "pre_wait" | "post_wait"
-                | "continue_mode" => true,
+                | "post_wait_loops" | "continue_mode" => true,
                 "kind" => v.as_object().is_some_and(|kind| {
                     kind.keys().all(|k| {
                         matches!(

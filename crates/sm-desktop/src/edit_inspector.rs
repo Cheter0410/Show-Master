@@ -477,6 +477,22 @@ fn timing_tab(ui: &mut Ui, show: &Show, cue: &Cue, edit: &mut EditState, out: &m
             hint(ui, "auto-continue fires the next cue after this time");
         });
         ui.end_row();
+        let loops = matches!(&cue.kind, CueKind::Audio(a) if !a.loops.is_empty());
+        if cue.post_wait > 0.0 && loops {
+            label(ui, "");
+            let mut on = cue.post_wait_loops;
+            if ui
+                .checkbox(&mut on, "Post-wait goes back with the loops")
+                .on_hover_text(
+                    "At every loop end the post-wait is put off by the pass, so the next cue \
+                     comes at the same place in the audio (after the loop is released)",
+                )
+                .changed()
+            {
+                out.push(Out::Cmd(cue_patch(id, json!({ "post_wait_loops": on }))));
+            }
+            ui.end_row();
+        }
         label(ui, "TC trigger");
         ui.horizontal(|ui| {
             let cur = cue.tc_trigger.map(|t| t.to_string()).unwrap_or_default();

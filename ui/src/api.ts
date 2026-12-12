@@ -208,6 +208,7 @@ export interface Cue {
   color: CueColor;
   pre_wait: number;
   post_wait: number;
+  post_wait_loops?: boolean;
   continue_mode: ContinueMode;
   armed: boolean;
   tc_trigger: string | null;

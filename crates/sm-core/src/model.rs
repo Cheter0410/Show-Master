@@ -654,6 +654,9 @@ pub struct Cue {
     pub pre_wait: f64,
     /// Seconds between action and auto-continue.
     pub post_wait: f64,
+    /// The post-wait goes back with the cue's loops: at every loop end it is
+    /// put off by the pass, so it ends at the same place in the audio.
+    pub post_wait_loops: bool,
     pub continue_mode: ContinueMode,
     pub armed: bool,
     pub tc_trigger: Option<Timecode>,
@@ -670,6 +673,7 @@ impl Default for Cue {
             color: String::new(),
             pre_wait: 0.0,
             post_wait: 0.0,
+            post_wait_loops: false,
             continue_mode: ContinueMode::DoNotContinue,
             armed: true,
             tc_trigger: None,

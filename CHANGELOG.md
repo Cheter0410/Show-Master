@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0
+
+- Post-wait can go back with the loops (option "Post-wait goes back with the loops", shown for
+  audio cues with loops and a post-wait): at every loop end the post-wait is put off by exactly
+  the pass, so auto-continue fires the next cue at the same place in the audio, after the loop is
+  released, however often it looped. The post-wait countdown goes back with it. Off by default:
+  the post-wait counts from the start as before.
+- Desktop: the timecode clock moved in steps of a quarter second while no audio cue played (the
+  window only redrew four times a second when "nothing happens"). A running timecode now counts
+  as something happening. Only the display was affected; MTC/LTC and timecode triggers follow the
+  audio clock as before.
+
 ## 1.4.1
 
 - **No jumps in Live**: seeking, marker jumps, -10/+10 s and Again are refused in Live mode (from

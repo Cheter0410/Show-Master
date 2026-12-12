@@ -430,6 +430,8 @@ struct Inst {
     started: bool,
     action_done: bool,
     cont_at: Option<u64>,
+    /// The post-wait follows the loops (see `Cue::post_wait_loops`).
+    cont_loops: bool,
     fade_at: Option<u64>,
     fade_frames: u64,
     fade_curve: Curve,
@@ -603,7 +605,8 @@ impl Inst {
         if let VampState::Switching { at, .. } = self.vamp {
             consider(self.global(at), Ev::VampSwitch);
         }
-        if let Some(w) = self.lp.filter(|w| w.tc) {
+        let post_waits = self.cont_loops && self.cont_at.is_some();
+        if let Some(w) = self.lp.filter(|w| w.tc || post_waits) {
             let local = self.pre + w.end(w.next);
             let before_switch = match self.vamp {
                 VampState::Switching { at, .. } => local < at,
@@ -1051,6 +1054,7 @@ impl Engine {
         }
         let pre = self.fr(cue.pre_wait);
         let post = self.fr(cue.post_wait);
+        let cont_loops = cue.post_wait_loops;
         let armed = cue.armed;
         let mut next = None;
         let mut mode = ContinueMode::DoNotContinue;
@@ -1099,6 +1103,7 @@ impl Engine {
             started: false,
             action_done: false,
             cont_at,
+            cont_loops,
             fade_at: None,
             fade_frames: 0,
             fade_curve: Curve::Linear,
@@ -1716,15 +1721,24 @@ impl Engine {
         }
     }
 
-    /// A loop end of a loop the timecode follows: the generator jumps back by
-    /// exactly the length of the pass, so it keeps matching the audio.
+    /// A loop end: a post-wait that follows the loops is put off, and the
+    /// timecode of a loop it follows jumps back, both by exactly the length of
+    /// the pass, so they keep matching the audio.
     fn vamp_wrap(&mut self, ix: usize, t: u64) {
         let Some(w) = self.insts[ix].lp else {
             return;
         };
         let back = w.pass(w.next);
-        if let Some(w) = &mut self.insts[ix].lp {
+        let i = &mut self.insts[ix];
+        if let Some(w) = &mut i.lp {
             w.next += 1;
+        }
+        let local = i.local_at(t);
+        if let Some(c) = i.cont_at.filter(|c| i.cont_loops && *c > local) {
+            i.cont_at = Some(c + back);
+        }
+        if !w.tc {
+            return;
         }
         let old = self.tc;
         if self.chase.is_some() || !old.running || t < old.anchor_sample + back {

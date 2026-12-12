@@ -116,6 +116,14 @@ function TimingTab({ cue, rate }: { cue: Cue; rate: string }) {
       <Row label="Post-wait">
         <TimeField value={cue.post_wait} width={110} onCommit={(v) => patchCue(cue, { post_wait: v ?? 0 })} />
       </Row>
+      {cue.post_wait > 0 && cue.kind.type === "audio" && (cue.kind.loops ?? []).length > 0 ? (
+        <Row label="" hint="at every loop end the post-wait is put off by the pass: the next cue comes at the same place in the audio">
+          <label className="check">
+            <input type="checkbox" checked={!!cue.post_wait_loops} onChange={(e) => patchCue(cue, { post_wait_loops: e.target.checked })} />
+            Post-wait goes back with the loops
+          </label>
+        </Row>
+      ) : null}
       <Row label="TC trigger" hint={`fires when the timecode reaches this position (${rate} fps); empty = none`}>
         <TcField value={cue.tc_trigger} rate={rate} nullable width={140} testId="insp-tc" onCommit={(v) => patchCue(cue, { tc_trigger: v })} />
         {cue.tc_trigger ? (

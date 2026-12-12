@@ -1968,3 +1968,39 @@ fn rehearsal_controls_nudge_again_and_pause_with_the_timecode() {
     assert!((e.audio_pos(song).unwrap() - 14.5).abs() < 1e-6);
     assert_eq!(e.snapshot().tc_position, "01:00:17:00");
 }
+
+/// Post-wait 6 s on a cue whose loop (file 4-6 s, from 1 s: loop ends at
+/// 5, 7, 9, ... s) is released 10.3 s in: without the option the next cue
+/// comes 6 s in, with it 1 s after the loop is left (file position 7 s).
+#[test]
+fn a_post_wait_can_go_back_with_the_loops() {
+    for follow in [false, true] {
+        let mut b = B::new();
+        let c = b.with(vamp_cue(None), |c| {
+            c.post_wait = 6.0;
+            c.post_wait_loops = follow;
+            c.continue_mode = ContinueMode::AutoContinue;
+        });
+        let d = b.cue(audio(10.0));
+        let mut e = b.engine();
+        e.command(Command::Go { list: None }).unwrap();
+        let (_, t0) = starts(&e.drain_actions())[0];
+        let s = u64::from(SR);
+        let mut next = None;
+        for step in 1..=2000 {
+            let t = t0 + step * s / 100;
+            e.advance(t);
+            if step == 1030 {
+                e.command(Command::ReleaseLoop { cue: c, name: None })
+                    .unwrap();
+            }
+            if next.is_none() && e.snapshot().active.iter().any(|a| a.cue == d) {
+                next = Some(t);
+            }
+        }
+        let next = next.expect("the next cue started");
+        let after = (next - t0) as f64 / f64::from(SR);
+        let want = if follow { 12.0 } else { 6.0 };
+        assert!((after - want).abs() < 0.02, "{follow}: {after}");
+    }
+}

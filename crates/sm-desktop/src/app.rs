@@ -1241,10 +1241,12 @@ impl App {
         crate::global_hotkeys::process(self, ctx);
         self.hotkeys(ctx);
         self.toasts.retain(|t| t.until > Instant::now());
-        // Clocks, meters and running cues move continuously; when nothing
-        // happens a few frames per second are enough (saves CPU and battery).
+        // Clocks, meters, running cues and a running timecode move
+        // continuously; when nothing happens a few frames per second are
+        // enough (saves CPU and battery).
         let t = &self.client.tick;
         let busy = !t.active.is_empty()
+            || t.tc.running
             || t.meters.peak.iter().any(|p| *p > 0.000_1)
             || matches!(
                 self.client.state.update.state.as_str(),
