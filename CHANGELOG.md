@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+- Calmer desktop window on the Showtime Suite's shared design tokens (`ui_kit.rs`, the same file in every
+  suite app): one set of surfaces, text greys and status colours with WCAG AA contrast, small radii,
+  nothing under 12 px. High contrast keeps its own black look.
+- GO is a slightly darker green, so its white text (and the small loop name under it) reads 5 : 1.
+- Captions are written normally instead of in capitals ("Then", "Show notes", "Event log",
+  "Inspector", "Setup", "Recent shows"). The words on the live view (NEXT, GO, PANIC …) stay.
+- With the keyboard (Tab) the focused control gets a visible ring; animations follow the system's
+  "reduce motion".
+- New UI test: Edit, Setup and Live at the minimum size, 1280×720, 1920×1080 and 2560×1440, each at 100,
+  150 and 200 % scaling — nothing cut off, no texts on each other.
+- Engine, audio, timecode, network and the web remote are unchanged.
+
 ## 1.5.0
 
 - Post-wait can go back with the loops (option "Post-wait goes back with the loops", shown for

@@ -169,7 +169,10 @@ fn narrow_live_view_shows_tools_as_tabs() {
     on_screen(&h, size, "Clip 1");
     tap(&mut h, size, "Notes");
     settle(&mut h);
-    on_screen(&h, size, "Show notes");
+    let notes = h
+        .get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Show notes")
+        .rect();
+    assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(notes));
     on_screen(&h, size, "PANIC");
 }
 
@@ -185,6 +188,9 @@ fn setup_window_fits_small_screens() {
         settle(&mut h);
         on_screen(&h, size, "Check for updates now");
         tap(&mut h, size, "General");
+        settle(&mut h);
+        // The page scrolls; at the smallest sizes the last rows are a scroll away.
+        h.get_by_label("Touch-friendly controls").scroll_to_me();
         settle(&mut h);
         on_screen(&h, size, "Touch-friendly controls");
     }
@@ -281,4 +287,73 @@ fn wide_but_short_screens_put_the_inspector_at_the_side() {
     );
     // The table keeps its full height: the last cue is still visible.
     on_screen(&h, size, "Cue 7 Note");
+}
+
+/// What the screen reader sees: text, its rectangle in points, whether it is a label.
+fn drawn(h: &Harness<'static, App>, scale: f32) -> Vec<(String, egui::Rect, bool)> {
+    use egui_kittest::kittest::NodeT;
+    let mut out = Vec::new();
+    for node in h.root().children_recursive() {
+        let n = node.accesskit_node();
+        let Some(b) = n.bounding_box() else { continue };
+        let text = n
+            .label()
+            .or_else(|| n.value())
+            .unwrap_or_default()
+            .to_string();
+        // egui's resize corners of a window are invisible grab zones, not drawn.
+        if text.is_empty() || text.starts_with("Resize window") {
+            continue;
+        }
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32 / scale, b.y0 as f32 / scale),
+            egui::pos2(b.x1 as f32 / scale, b.y1 as f32 / scale),
+        );
+        out.push((text, rect, format!("{:?}", n.role()) == "Label"));
+    }
+    out
+}
+
+/// EDIT, LIVE and the setup at the minimum size, 1280×720, 1920×1080 and 2560×1440, each at 100,
+/// 150 and 200 % display scaling: nothing cut off at the sides, no texts on each other.
+#[test]
+fn every_size_and_scaling_fits() {
+    let min = sm_desktop::responsive::MIN_SIZE;
+    let mut problems = Vec::new();
+    for (w, hgt) in [
+        (min[0], min[1]),
+        (1280.0, 720.0),
+        (1920.0, 1080.0),
+        (2560.0, 1440.0),
+    ] {
+        for scale in [1.0f32, 1.5, 2.0] {
+            let size = egui::vec2((w / scale).max(min[0]), (hgt / scale).max(min[1]));
+            let name = format!("size-{}x{}@{scale}", size.x as u32, size.y as u32);
+            let env = Env::demo();
+            let mut h = env.harness_scaled(size, scale);
+            let window = h.ctx.content_rect();
+            let mut check = |h: &mut Harness<'static, App>, page: &str| {
+                let items = drawn(h, scale);
+                assert!(items.len() > 5, "{page}: only {} texts seen", items.len());
+                for p in sm_desktop::ui_kit::layout_problems(window, &items) {
+                    // The setup floats over the show, and its scrolled-away rows keep their
+                    // (unclipped) places: there only "cut off" counts.
+                    if page == "setup" && p.contains("lie on each other") {
+                        continue;
+                    }
+                    problems.push(format!("{name} {page}: {p}"));
+                }
+                common::shot(h, &format!("{name}-{page}"));
+            };
+            check(&mut h, "edit");
+            h.get_by_label("Setup").click();
+            settle(&mut h);
+            check(&mut h, "setup");
+            h.state_mut().setup.open = false;
+            settle(&mut h);
+            go_live(&env, &mut h);
+            check(&mut h, "live");
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

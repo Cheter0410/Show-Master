@@ -294,7 +294,7 @@ fn status_glyph(p: &egui::Painter, c: Pos2, st: RowState, armed: bool, s: f32) {
 
 /// A small filled tag; returns its width. Painted right-aligned at `right`.
 fn tag(p: &egui::Painter, right: f32, cy: f32, text: &str, fg: Color32, bg: Color32) -> f32 {
-    let g = p.layout_no_wrap(text.to_string(), FontId::proportional(11.5), fg);
+    let g = p.layout_no_wrap(text.to_string(), FontId::proportional(12.0), fg);
     let size = g.size() + Vec2::new(10.0, 4.0);
     let r = Rect::from_min_size(Pos2::new(right - size.x, cy - size.y / 2.0), size);
     p.rect_filled(r, 3.0, bg);
@@ -595,7 +595,7 @@ fn draw_row(
                 Pos2::new(time_r, cy + 1.0),
                 Align2::RIGHT_TOP,
                 caption,
-                FontId::proportional(11.5),
+                FontId::proportional(12.0),
                 muted,
             );
         }
@@ -693,7 +693,7 @@ fn draw_row(
         tags_r -= w + 6.0;
     };
     match st {
-        RowState::Paused => tag_at("PAUSED", Color32::BLACK, theme::PAUSED),
+        RowState::Paused => tag_at("PAUSED", crate::ui_kit::c::INK, theme::PAUSED),
         RowState::PreWait => tag_at("PRE-WAIT", Color32::WHITE, theme::RUNNING),
         RowState::PostWait => tag_at("POST-WAIT", Color32::WHITE, theme::RUNNING),
         RowState::Error => tag_at("BROKEN", Color32::WHITE, theme::ERROR),
@@ -704,7 +704,7 @@ fn draw_row(
         RowState::Running | RowState::Idle => {}
     }
     if !cue.armed {
-        tag_at("DISARMED", Color32::BLACK, Color32::from_gray(150));
+        tag_at("DISARMED", crate::ui_kit::c::INK, Color32::from_gray(150));
     }
     match cue.continue_mode {
         ContinueMode::AutoContinue => tag_at("AUTO-CONT", text_color, Color32::from_gray(60)),

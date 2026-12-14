@@ -21,6 +21,7 @@ pub mod responsive;
 pub mod setup;
 pub mod theme;
 pub mod tray;
+pub mod ui_kit;
 pub mod util;
 pub mod widgets;
 

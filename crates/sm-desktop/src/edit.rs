@@ -150,7 +150,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             many => format!("{} cues selected", many.len()),
                         };
                         ui.label(
-                            RichText::new("INSPECTOR")
+                            RichText::new("Inspector")
                                 .small()
                                 .strong()
                                 .color(theme::MUTED),

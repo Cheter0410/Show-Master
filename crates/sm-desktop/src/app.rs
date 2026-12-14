@@ -1387,7 +1387,7 @@ impl App {
     pub fn ui_root(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         if self.page != Page::Main {
-            let frame = egui::Frame::NONE.fill(Color32::from_rgb(12, 14, 17));
+            let frame = egui::Frame::NONE.fill(crate::ui_kit::c::BG0);
             egui::CentralPanel::default()
                 .frame(frame)
                 .show(ui, |ui| match self.page {
@@ -1397,6 +1397,7 @@ impl App {
                 });
             self.modals(&ctx);
             self.draw_toasts(&ctx);
+            crate::ui_kit::focus_ring(&ctx);
             self.was_typing = ctx.egui_wants_keyboard_input();
             return;
         }
@@ -1421,6 +1422,7 @@ impl App {
         }
         self.modals(&ctx);
         self.draw_toasts(&ctx);
+        crate::ui_kit::focus_ring(&ctx);
         self.was_typing = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let painter = ctx.layer_painter(egui::LayerId::new(

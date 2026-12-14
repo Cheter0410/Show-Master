@@ -74,9 +74,16 @@ impl Env {
     }
 
     pub fn harness_sized(&self, size: egui::Vec2) -> Harness<'static, App> {
+        self.harness_scaled(size, 1.0)
+    }
+
+    /// The window at a display scaling (`size` in points).
+    pub fn harness_scaled(&self, size: egui::Vec2, scale: f32) -> Harness<'static, App> {
         let client = Client::new(self.handle.clone(), self.rt.handle().clone());
         let app = App::new(&egui::Context::default(), client, None);
-        let mut b = Harness::builder().with_size(size);
+        let mut b = Harness::builder()
+            .with_size(size)
+            .with_pixels_per_point(scale);
         // SM_SHOTS=<folder>: tests that take pictures need the real renderer.
         if std::env::var_os("SM_SHOTS").is_some() {
             b = b.wgpu();

@@ -32,8 +32,8 @@ pub fn go_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
                 ),
                 egui::Align2::CENTER_BOTTOM,
                 r,
-                egui::FontId::proportional((size.y * 0.12).clamp(11.0, 18.0)),
-                Color32::from_white_alpha(230),
+                egui::FontId::proportional((size.y * 0.12).clamp(12.0, 18.0)),
+                Color32::WHITE,
             );
         }
     }

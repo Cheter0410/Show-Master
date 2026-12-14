@@ -111,8 +111,12 @@ pub fn badge(
     color: Color32,
 ) -> f32 {
     let painter = ui.painter();
-    let font = FontId::proportional(10.5);
-    let fg = if on { Color32::BLACK } else { theme::MUTED };
+    let font = FontId::proportional(12.0);
+    let fg = if on {
+        crate::ui_kit::c::INK
+    } else {
+        theme::MUTED
+    };
     let galley = painter.layout_no_wrap(text.to_string(), font, fg);
     let size = galley.size() + Vec2::new(8.0, 2.0);
     let r = Rect::from_min_size(egui::pos2(right - size.x, center_y - size.y / 2.0), size);

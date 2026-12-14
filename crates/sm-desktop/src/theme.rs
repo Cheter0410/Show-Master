@@ -10,12 +10,13 @@ pub const NEXT_BG: Color32 = Color32::from_rgb(20, 60, 36);
 pub const RUNNING: Color32 = Color32::from_rgb(59, 130, 246);
 pub const RUNNING_BG: Color32 = Color32::from_rgb(23, 42, 82);
 pub const PAUSED: Color32 = Color32::from_rgb(245, 158, 11);
-pub const ERROR: Color32 = Color32::from_rgb(239, 68, 68);
+pub const ERROR: Color32 = crate::ui_kit::c::ERROR;
 pub const ERROR_BG: Color32 = Color32::from_rgb(80, 22, 22);
 pub const LOADED: Color32 = Color32::from_rgb(34, 211, 238);
-pub const WARN: Color32 = Color32::from_rgb(250, 204, 21);
-pub const MUTED: Color32 = Color32::from_rgb(140, 146, 160);
-pub const GO: Color32 = Color32::from_rgb(22, 163, 74);
+pub const WARN: Color32 = crate::ui_kit::c::WARN;
+pub const MUTED: Color32 = crate::ui_kit::c::TEXT2;
+/// Darker than the "next" green, so white text (also the small loop name) reads on it (5 : 1).
+pub const GO: Color32 = Color32::from_rgb(21, 128, 61);
 pub const PANIC: Color32 = Color32::from_rgb(185, 28, 28);
 pub const LIVE: Color32 = Color32::from_rgb(220, 38, 38);
 pub const EDIT: Color32 = Color32::from_rgb(37, 99, 235);
@@ -39,8 +40,22 @@ pub const CUE_COLORS: [&str; 7] = ["", "red", "orange", "yellow", "green", "blue
 /// Apply the style. `touch` = touch-friendly controls (44 px targets,
 /// more spacing, slightly larger text).
 pub fn apply(ctx: &egui::Context, high_contrast: bool, touch: bool) {
-    let mut style = (*ctx.global_style()).clone();
-    let mut v = Visuals::dark();
+    if !high_contrast {
+        // The suite's tokens (see `ui_kit`): surfaces, lines, text greys, widget states, motion.
+        crate::ui_kit::apply(
+            ctx,
+            crate::ui_kit::Brand {
+                color: GO,
+                on: Color32::WHITE,
+            },
+        );
+    }
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    let mut v = if high_contrast {
+        Visuals::dark()
+    } else {
+        style.visuals.clone()
+    };
     if high_contrast {
         v.panel_fill = Color32::BLACK;
         v.window_fill = Color32::BLACK;
@@ -50,25 +65,22 @@ pub fn apply(ctx: &egui::Context, high_contrast: bool, touch: bool) {
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.5, Color32::from_gray(200));
         v.widgets.inactive.bg_stroke = Stroke::new(1.5, Color32::from_gray(220));
         v.widgets.inactive.weak_bg_fill = Color32::from_gray(30);
-    } else {
-        v.panel_fill = Color32::from_rgb(17, 19, 24);
-        v.window_fill = Color32::from_rgb(24, 27, 34);
-        v.extreme_bg_color = Color32::from_rgb(10, 11, 14);
-        v.faint_bg_color = Color32::from_rgb(28, 31, 39);
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(38, 42, 52);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 57, 70);
     }
-    v.window_corner_radius = CornerRadius::same(8);
-    v.selection.bg_fill = Color32::from_rgb(37, 72, 140);
+    v.window_corner_radius = CornerRadius::same(crate::ui_kit::r::L);
+    if high_contrast {
+        v.selection.bg_fill = Color32::from_rgb(37, 72, 140);
+    }
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.interact_size.y = 26.0;
+    // Dense: the setup's general page fits a 760 × 540 window without scrolling.
+    style.spacing.window_margin = egui::Margin::same(crate::ui_kit::sp::S as i8);
     // Text sizes: body, small, heading, monospace.
     let (body, small, heading, mono) = if touch {
         (16.0, 13.0, 22.0, 15.0)
     } else {
-        (14.0, 11.5, 20.0, 13.5)
+        (14.0, 12.0, 20.0, 13.0)
     };
     if touch {
         let t = crate::responsive::TOUCH_TARGET;

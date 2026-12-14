@@ -806,7 +806,7 @@ fn draw_row(
         Rect::from_x_y_ranges(Rangef::new(name_left, name_cell.right()), rect.y_range());
     if let Some(t) = loaded {
         let tag = format!("LOADED {}", util::fmt_time(t));
-        let galley = painter.layout_no_wrap(tag, egui::FontId::proportional(10.5), Color32::BLACK);
+        let galley = painter.layout_no_wrap(tag, egui::FontId::proportional(12.0), Color32::BLACK);
         let w = galley.size().x + 10.0;
         if name_rect.width() > w + 40.0 {
             let r = Rect::from_center_size(

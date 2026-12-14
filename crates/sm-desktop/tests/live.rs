@@ -152,9 +152,11 @@ fn notes_reach_the_server() {
     let env = Env::demo();
     let mut h = env.harness();
     go_live(&env, &mut h);
-    h.get_by_label("Show notes").click();
+    h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Show notes")
+        .click();
     settle(&mut h);
-    h.get_by_label("Show notes").type_text("Interval 20 min");
+    h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Show notes")
+        .type_text("Interval 20 min");
     settle(&mut h);
     // Sent after a short pause, without leaving the field.
     env.wait(&mut h, "notes saved", |s| {

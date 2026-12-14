@@ -343,8 +343,8 @@ impl App {
         ui.add_space(28.0);
         let width = 3.0 * w + 2.0 * gap;
         ui.label(
-            RichText::new("RECENT SHOWS")
-                .size(11.5)
+            RichText::new("Recent shows")
+                .size(12.0)
                 .strong()
                 .color(MUTED),
         );
@@ -499,8 +499,8 @@ impl App {
                 ui.set_min_size(card.size() - Vec2::new(60.0, 48.0));
                 let name = self.client.state.show.name.clone();
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("SETUP").size(11.5).strong().color(GREEN));
-                    ui.label(RichText::new(&name).size(11.5).strong().color(MUTED));
+                    ui.label(RichText::new("Setup").size(12.0).color(GREEN));
+                    ui.label(RichText::new(&name).size(12.0).color(MUTED));
                 });
                 ui.add_space(10.0);
                 steps_bar(ui, step);

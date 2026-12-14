@@ -598,7 +598,7 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     if !after.is_empty() && ui.available_height() >= then_h {
         // Pin the "then" list to the bottom of the panel.
         ui.add_space((ui.available_height() - then_h).max(0.0));
-        caption(ui, "THEN", hc);
+        caption(ui, "Then", hc);
         for c in after {
             let dim = |col: Color32| {
                 if c.armed {
@@ -877,7 +877,7 @@ fn notes_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     let mut ui = child(ui, rect.shrink(10.0), "live_notes");
     let ui = &mut ui;
     ui.horizontal(|ui| {
-        caption(ui, "SHOW NOTES", hc);
+        caption(ui, "Show notes", hc);
         if live.notes_dirty_at.is_some() {
             ui.label(RichText::new("editing…").size(11.0).color(theme::MUTED));
         }
@@ -933,7 +933,7 @@ fn log_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     card(ui, rect, hc);
     let mut ui = child(ui, rect.shrink(10.0), "live_log");
     let ui = &mut ui;
-    caption(ui, "EVENT LOG", hc);
+    caption(ui, "Event log", hc);
     let log = &app.client.log;
     if log.is_empty() {
         ui.label(RichText::new("No events yet").color(theme::MUTED));
