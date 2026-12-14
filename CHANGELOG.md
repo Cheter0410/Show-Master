@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1
+
+- Web UI (remote, view, desktop in the browser) on the same suite tokens as the program: surfaces, text
+  greys, the darker GO green, nothing under 12 px, small radii, no glow on the clip lights. Captions
+  ("Then", panel titles, table heads, setup groups) are written normally; clock labels and the live
+  words stay in capitals.
+- Phones: the remote's header wraps to a second line, so "View" and "Clocks" are no longer off screen.
+- Narrow timecode tile: shows the run state and the active source only, instead of spilling into the
+  next tile.
+
 ## 1.6.0
 
 - Calmer desktop window on the Showtime Suite's shared design tokens (`ui_kit.rs`, the same file in every
