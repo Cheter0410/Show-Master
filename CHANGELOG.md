@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+- Notice from Pulse, the suite's network monitor: when a device turns red there, Show Master shows it in the
+  window and on every tablet, with a "Hide" button that lasts until something new comes up. Yellow stays in
+  the status bar. The notice floats, so nothing moves in Live mode, and it never covers GO or PANIC.
+  New red problems and their end are in the event log.
+- It also says so when Pulse itself stops answering.
+- Off by default: Setup > Remote > Pulse. Needs the status page switched on in Pulse. Show Master only reads
+  that page; nothing in Pulse can start or stop a cue.
+
 ## 1.6.1
 
 - Web UI (remote, view, desktop in the browser) on the same suite tokens as the program: surfaces, text

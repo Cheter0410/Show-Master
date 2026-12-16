@@ -349,6 +349,7 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     }
 
     backup_section(ui, st, s);
+    pulse_section(ui, st, s);
 
     heading(ui, "Connected clients");
     let clients = &s.remote.clients;
@@ -519,6 +520,63 @@ fn backup_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                 ("backup", true) => ("Following the main computer".to_string(), theme::NEXT),
                 ("backup", false) => ("Waiting for the main computer".to_string(), theme::WARN),
                 _ => ("Not linked".to_string(), theme::MUTED),
+            };
+            ui.label(RichText::new(text).color(color));
+        });
+    });
+}
+
+/// Problems the network monitor Pulse sees, as a notice in this window.
+fn pulse_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
+    heading(ui, "Pulse");
+    hint(
+        ui,
+        "Shows a notice here and on the tablets when the network monitor Pulse turns red. \
+         Switch on the status page in Pulse first. Show Master only reads it; nothing in Pulse \
+         can start or stop a cue. Stored per computer.",
+    );
+    let p = s.pulse.clone().unwrap_or_default();
+    let set = |st: &mut SetupState, enabled: bool, address: &str| {
+        st.send(json!({ "cmd": "set_pulse", "enabled": enabled, "address": address }));
+    };
+    form(ui, "pulse_form", |ui| {
+        row(ui, "Notice", |ui| {
+            let mut on = p.enabled;
+            if ui.checkbox(&mut on, "Show Pulse's problems").changed() {
+                let address = st.drafts.get("pulse_address").cloned();
+                set(st, on, address.as_deref().unwrap_or(&p.address).trim());
+            }
+        });
+        row(ui, "Pulse address", |ui| {
+            let mut address = st
+                .drafts
+                .get("pulse_address")
+                .cloned()
+                .unwrap_or_else(|| p.address.clone());
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut address)
+                    .hint_text("this computer")
+                    .desired_width(180.0),
+            );
+            if resp.changed() {
+                st.drafts.insert("pulse_address".into(), address.clone());
+            }
+            if resp.lost_focus() && address.trim() != p.address {
+                set(st, p.enabled, address.trim());
+            }
+            unit(ui, "IP or name, if Pulse runs on another computer");
+        });
+        row(ui, "Status", |ui| {
+            let (text, color) = match (p.enabled, p.connected) {
+                (false, _) => ("Off".to_string(), theme::MUTED),
+                (true, true) if p.profile.is_empty() => {
+                    ("Connected, no profile open in Pulse".into(), theme::WARN)
+                }
+                (true, true) => (format!("Connected: {}", p.profile), theme::NEXT),
+                (true, false) => match &p.error {
+                    Some(e) => (format!("Not reachable: {e}"), theme::ERROR),
+                    None => ("Connecting...".into(), theme::MUTED),
+                },
             };
             ui.label(RichText::new(text).color(color));
         });

@@ -1,5 +1,6 @@
 // Small shared panels: notes, log, status bar, go-to box, banners, toasts, PIN pad.
 import { useEffect, useRef, useState } from "react";
+import type { PulseProblem } from "../api";
 import { run, transport } from "../commands";
 import { route, submitPin } from "../session";
 import { dismissToast, toast, useApp } from "../store";
@@ -236,6 +237,45 @@ export function Toasts() {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+// ---------- Pulse ----------
+
+const NO_PROBLEMS: PulseProblem[] = [];
+const PULSE_LINES = 3;
+
+/** Pulse's red problems, over the header: never over GO or PANIC, and nothing moves. */
+export function PulseNotice() {
+  const pulse = useApp((s) => s.doc?.pulse ?? null);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const key = (p: PulseProblem) => `${p.name}\u0001${p.since}`;
+  const down = pulse?.enabled ? pulse.problems.filter((p) => p.light === "down") : NO_PROBLEMS;
+  const lost = Boolean(pulse?.enabled && pulse.lost);
+  // Hidden problems that are over are forgotten, so they show again when they come back.
+  const present = down.map(key).join("\u0002");
+  useEffect(() => {
+    if (pulse?.connected) setHidden((h) => (h.some((k) => !present.split("\u0002").includes(k)) ? h.filter((k) => present.split("\u0002").includes(k)) : h));
+  }, [present, pulse?.connected]);
+  const open = down.filter((p) => !hidden.includes(key(p)));
+  const showLost = lost && !hidden.includes("lost");
+  if (open.length === 0 && !showLost) return null;
+  return (
+    <div className="pulse-notice" role="alert" data-testid="pulse-notice">
+      <div className="pulse-text">
+        <b>Pulse</b>
+        {showLost ? <span>Pulse does not answer – the devices are not watched</span> : null}
+        {open.slice(0, PULSE_LINES).map((p) => (
+          <span key={key(p)} className="ellipsis" title={`${p.name}: ${p.cause}`}>
+            {p.name}: {p.cause}
+          </span>
+        ))}
+        {open.length > PULSE_LINES ? <span className="muted">and {open.length - PULSE_LINES} more</span> : null}
+      </div>
+      <button className="btn" data-testid="pulse-hide" onClick={() => setHidden((h) => [...h, ...open.map(key), ...(lost ? ["lost"] : [])])}>
+        Hide
+      </button>
     </div>
   );
 }

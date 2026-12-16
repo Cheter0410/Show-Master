@@ -181,6 +181,11 @@ textarea.input { resize: none; line-height: 1.35; }
 .conn-dot.open i { background: var(--green); }
 .conn-dot.connecting i { background: var(--amber); }
 
+/* Pulse's problems: over the header, so GO and PANIC stay free and nothing moves */
+.pulse-notice { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 150; width: min(520px, calc(100vw - 12px)); display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel2); border: 2px solid var(--red); border-radius: 4px; }
+.pulse-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pulse-text b { color: var(--red); }
+.pulse-notice .btn { flex: none; min-height: 44px; }
 .toast-action { flex: none; min-height: 32px; font-weight: 700; }
 .route-remote .toasts, .route-view .toasts { top: max(8px, env(safe-area-inset-top)); bottom: auto; }
 

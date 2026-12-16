@@ -48,6 +48,36 @@ pub struct UiState {
     pub inputs: InputsInfo,
     /// Lantern players found on the network (`addr` = OSC `ip:port`).
     pub lanterns: Vec<DiscoveredPeer>,
+    /// Pulse, the network monitor (`None` in older state documents).
+    pub pulse: Option<PulseInfo>,
+}
+
+/// What Pulse's status page says (asked by this machine, off by default).
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct PulseInfo {
+    pub enabled: bool,
+    /// `host[:port]`, empty = this computer.
+    pub address: String,
+    pub connected: bool,
+    /// It answered before and does not any more.
+    pub lost: bool,
+    /// "ok" | "warn" | "down" | "unknown" | ""
+    pub light: String,
+    pub profile: String,
+    pub problems: Vec<PulseProblem>,
+    pub error: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct PulseProblem {
+    pub name: String,
+    pub area: String,
+    pub cause: String,
+    /// "down" | "warn"
+    pub light: String,
+    pub since: u64,
 }
 
 /// The last incoming MIDI message (`inputs.midi_last`).

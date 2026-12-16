@@ -103,6 +103,12 @@ pub enum SysCommand {
         #[serde(default)]
         auto_takeover: Option<bool>,
     },
+    /// Show Pulse's problems on this machine (empty address: Pulse runs here).
+    SetPulse {
+        enabled: bool,
+        #[serde(default)]
+        address: String,
+    },
     /// Backup: run on its own now (unmutes outputs, accepts commands).
     LinkTakeOver,
     /// Backup: follow the main again.
@@ -266,6 +272,8 @@ pub struct Handle {
     pub pairings: Arc<Mutex<crate::pairing::Pairings>>,
     /// Main / backup computer link (per machine, see `link.rs`).
     pub link: Arc<Mutex<crate::link::Link>>,
+    /// Pulse's light and problems (per machine, see `pulse.rs`).
+    pub pulse: Arc<Mutex<crate::pulse::PulseWatch>>,
     /// PIN logins of remote clients: token -> role (also mirrored to a
     /// backup computer so tablets can move there without a new login).
     pub sessions: Arc<Mutex<std::collections::HashMap<String, Role>>>,
@@ -553,6 +561,9 @@ pub fn spawn(config: Config) -> (Handle, std::thread::JoinHandle<()>) {
         link: Arc::new(Mutex::new(crate::link::Link::load(
             config.data_dir.as_ref().map(|d| d.join("link.json")),
         ))),
+        pulse: Arc::new(Mutex::new(crate::pulse::PulseWatch::load(
+            config.data_dir.as_ref().map(|d| d.join("pulse.json")),
+        ))),
         sessions: Arc::default(),
         stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
@@ -768,6 +779,10 @@ impl Runtime {
             if last_slow.elapsed() >= Duration::from_secs(1) {
                 last_slow = Instant::now();
                 self.state_dirty = true; // peers, clients, device errors
+                let news = self.handle.pulse.lock().map(|mut p| p.news());
+                for (level, text) in news.unwrap_or_default() {
+                    self.note(level, text);
+                }
                 if let Some(reason) = self.io.reconnect_reason(self.any_running()) {
                     self.note("warn", format!("Reconnecting audio: {reason}"));
                     self.reopen_audio();
@@ -1537,6 +1552,17 @@ impl Runtime {
                 self.update_standby();
                 Ok(Value::Null)
             }
+            SysCommand::SetPulse { enabled, address } => {
+                self.handle
+                    .pulse
+                    .lock()
+                    .map_err(|_| "Pulse unavailable".to_string())?
+                    .set(crate::pulse::PulseConfig {
+                        enabled,
+                        address: address.trim().to_string(),
+                    })?;
+                Ok(Value::Null)
+            }
             SysCommand::LinkApply { msg } => self.link_apply(&msg),
             SysCommand::RevokeAllPairings => {
                 let tokens = self
@@ -1722,6 +1748,7 @@ impl Runtime {
             "remote": { "urls": self.urls.1, "port": port, "clients": clients,
                         "pairings": self.handle.pairings.lock().map(|p| p.public()).unwrap_or(Value::Null),
                         "link": self.handle.link.lock().map(|l| l.status_json()).unwrap_or(Value::Null), "mdns": net.get("mdns").cloned().unwrap_or(Value::Null) },
+            "pulse": self.handle.pulse.lock().map(|p| p.json()).unwrap_or(Value::Null),
             "lanterns": net.get("lanterns").cloned().unwrap_or_else(|| json!([])),
             "inputs": self.inputs.json(self.io.input_status(), snap.tc_status, snap.tc_speed),
             "preflight": self.preflight,

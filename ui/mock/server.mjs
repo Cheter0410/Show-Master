@@ -168,6 +168,9 @@ export async function startMock(opts = {}) {
     },
     remote: { urls: [`http://192.168.1.10:${port}`], port, clients: [] },
     preflight: [],
+    // MOCK_PULSE=1: the notice of the network monitor.
+    pulse: { enabled: Boolean(process.env.MOCK_PULSE), address: "", connected: true, lost: false, light: "down", profile: "Hall", error: null,
+      problems: [{ name: "Stagebox left", area: "Stage", cause: "not reachable", light: "down", since: 1 }] },
     layouts: Object.keys(LAYOUTS),
     update: { state: "current", current: "0.1.0", version: null, notes: null, automatic: null, download_page: "", done: 0, total: 0, error: null },
   };

@@ -330,6 +330,7 @@ Every command is `{ "cmd": "<name>", …fields }`.
 | `create_pairing` | `role` (`control`/`view`), `name?` | pair a device; result `{ id, token, role, name }`. Open `/<page>?pair=<token>` on the device (QR code): it stores the token and is logged in without a PIN. Never `admin`. Kept per machine in `pairings.json`. |
 | `revoke_pairing` | `id` | revoke one pairing (its clients are disconnected) |
 | `revoke_all_pairings` | – | revoke every pairing |
+| `set_pulse` | `enabled`, `address` (`host[:port]`, empty = this computer, default port 7470) | notice of the network monitor Pulse on this machine (`pulse.json`, off by default); result in the state as `pulse` = `{enabled, address, connected, lost, light, profile, problems: [{name, area, cause, light, since}], error}` |
 | `set_link` | `role` (`off`/`main`/`backup`), `peer` (main: backup address `host[:port]`), `key` (shared, ≥ 4 chars; empty = keep) | main / backup computer link of this machine (`link.json`) |
 | `rtp_connect` | `addr` | invite an RTP-MIDI peer now (`ip:port`, e.g. from `midi.rtp.discovered`) |
 | `clear_log` | | |

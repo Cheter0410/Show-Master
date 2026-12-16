@@ -384,8 +384,19 @@ export interface PreflightIssue {
   message: string;
 }
 
+/** A device the network monitor Pulse is not happy with. */
+export interface PulseProblem {
+  name: string;
+  area: string;
+  cause: string;
+  light: "down" | "warn";
+  since: number;
+}
+
 export interface State {
   version: string;
+  /** What Pulse's status page says (missing on older servers). */
+  pulse?: { enabled: boolean; connected: boolean; lost: boolean; problems: PulseProblem[] } | null;
   mode: Mode;
   show: Show;
   show_path: string | null;

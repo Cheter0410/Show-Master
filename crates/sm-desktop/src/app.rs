@@ -117,6 +117,7 @@ pub struct App {
     pending: HashMap<u64, Reply>,
     modal: Option<Modal>,
     toasts: Vec<Toast>,
+    pub pulse_notice: crate::pulse_notice::PulseNotice,
     last_go: Option<Instant>,
     panic_tap: Option<Instant>,
     allow_close: bool,
@@ -159,6 +160,7 @@ impl App {
             pending: HashMap::new(),
             modal: None,
             toasts: Vec::new(),
+            pulse_notice: Default::default(),
             last_go: None,
             panic_tap: None,
             allow_close: false,
@@ -1415,6 +1417,7 @@ impl App {
                 crate::edit::show(self, ui);
             }
         });
+        crate::pulse_notice::show(self, &ctx);
         crate::setup::show(self, &ctx);
         crate::live::rehearsal::windows(self, &ctx);
         if let Some(t) = self.to_clipboard.take() {
@@ -1851,6 +1854,14 @@ impl App {
                 Some(color),
                 0,
                 Some("Main / backup computer link: Setup > Remote > Backup computer"),
+            ));
+        }
+        if let Some((text, color)) = s.pulse.as_ref().and_then(crate::pulse_notice::status_item) {
+            items.push((
+                text,
+                Some(color),
+                1,
+                Some("What the network monitor Pulse says: Setup > Remote > Pulse"),
             ));
         }
         items.push((crate::util::fmt_khz(s.audio.sample_rate), None, 4, None));

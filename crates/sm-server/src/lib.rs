@@ -5,5 +5,6 @@ pub mod inputs;
 pub mod link;
 pub mod osc;
 pub mod pairing;
+pub mod pulse;
 pub mod runtime;
 pub mod update;

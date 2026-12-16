@@ -16,6 +16,7 @@ pub mod live;
 pub mod model;
 pub mod open_files;
 pub mod prefs;
+pub mod pulse_notice;
 pub mod recent;
 pub mod responsive;
 pub mod setup;

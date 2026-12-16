@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ConnectionBanner, PinPad, Splash, Toasts } from "./components/Panels";
+import { ConnectionBanner, PinPad, PulseNotice, Splash, Toasts } from "./components/Panels";
 import { DesktopApp } from "./desktop/DesktopApp";
 import { RemoteApp } from "./routes/RemoteApp";
 import { StageApp } from "./routes/StageApp";
@@ -34,6 +34,7 @@ export function App() {
     <div className={`app route-${route}${lost ? " is-offline" : ""}`}>
       <ConnectionBanner />
       <div className="app-screen">{screen}</div>
+      <PulseNotice />
       <Toasts />
     </div>
   );
