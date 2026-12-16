@@ -638,3 +638,32 @@ async fn full_show_flow_over_websocket() {
     let (status, _) = http(fx.port, "GET", "/assets/nope.js", None).await;
     assert_eq!(status, 404);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn health_needs_no_login_and_tells_no_secrets() {
+    let fx = start().await;
+    let (status, v) = http(fx.port, "GET", "/api/v1/health", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["app"], "show-master");
+    assert_eq!(v["missing_files"], 0, "{v}");
+    assert_eq!(v["show_hash"].as_str().unwrap().len(), 12);
+    assert_eq!(v["audio"]["underruns"], 0);
+    assert_eq!(v["link"]["role"], "off");
+    let text = v.to_string();
+    for secret in ["4711", "pin", fx.dir.path().to_str().unwrap()] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    // A cue file disappears: noticed within the few seconds an answer lives.
+    let wavs: Vec<_> = std::fs::read_dir(fx.dir.path())
+        .unwrap()
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "wav"))
+        .collect();
+    assert!(!wavs.is_empty());
+    for w in wavs {
+        std::fs::remove_file(w).unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    let (_, v) = http(fx.port, "GET", "/api/v1/health", None).await;
+    assert!(v["missing_files"].as_u64().unwrap() > 0, "{v}");
+}

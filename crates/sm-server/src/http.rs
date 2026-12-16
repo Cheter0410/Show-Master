@@ -26,6 +26,7 @@ struct Assets;
 pub struct AppState {
     handle: Handle,
     admin_token: String,
+    health: crate::health::Health,
     next_client: AtomicU64,
 }
 
@@ -73,6 +74,7 @@ pub fn router(handle: Handle) -> Router {
     let state: App = Arc::new(AppState {
         handle,
         admin_token: random_token(),
+        health: Default::default(),
         next_client: AtomicU64::new(1),
     });
     Router::new()
@@ -80,6 +82,7 @@ pub fn router(handle: Handle) -> Router {
         .route("/api/login", post(login))
         .route("/ws", get(ws_upgrade))
         .route("/api/v1/state", get(api_state))
+        .route("/api/v1/health", get(api_health))
         .route("/api/v1/command", post(api_command))
         .route("/api/v1/cmd/{name}", any(api_cmd))
         .route("/api/fs", get(api_fs))
@@ -268,6 +271,18 @@ async fn login(State(app): State<App>, Json(body): Json<Login>) -> Response {
             )
                 .into_response()
         }
+    }
+}
+
+/// Ready for the show? Short, read-only, no login (see `health.rs`).
+async fn api_health(State(app): State<App>) -> Response {
+    let answer = tokio::task::spawn_blocking(move || {
+        app.health
+            .json(VERSION, &app.handle.state(), &app.handle.tick())
+    });
+    match answer.await {
+        Ok(v) => Json(v).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

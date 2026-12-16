@@ -1,5 +1,6 @@
 pub mod diff;
 pub mod doc;
+pub mod health;
 pub mod http;
 pub mod inputs;
 pub mod link;

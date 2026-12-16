@@ -30,6 +30,7 @@ only allows the live-safe fields (notes, level, routing).
 | `POST /api/login` body `{ "pin": "1234", "role": "control"|"view" }` | – | `{ "token": "...", "role": "control" }` or `401` |
 | `GET /ws?token=T` | any | WebSocket, see below |
 | `GET /api/v1/state?token=T` | any | full state document (same as WS `state.state`, plus `tick`) – button feedback for Stream Deck/Companion |
+| `GET /api/v1/health` | – | short read-only answer for a monitor (Pulse): `version`, `mode`, `saved`, `show_hash` (equal on two computers with the same show; audio device and remote settings are left out), `cues`, `missing_files`, `errors` (pre-flight), `cue_errors`, `running`, `audio` (`silent`, `device`, `error`, `underruns`, `cpu`), `timecode`, `link`. `show` (its name) and `problems` (first 5) only while the view page needs no PIN |
 | `POST /api/v1/command?token=T` body = command JSON | control | execute one command → `{ "ok": true }` / `{ "ok": false, "error": "…" }` |
 | `GET|POST /api/v1/cmd/{name}?token=T&cue=ID&number=N&…` | control | shorthand: `name` = command name, query params become fields (numbers/bools parsed) e.g. `/api/v1/cmd/go`, `/api/v1/cmd/goto_number?number=14` |
 | `GET /api/fs?token=T&path=/dir` | admin | `{ "path": "/dir", "parent": "/"|null, "entries": [{ "name", "path", "dir": bool, "size": n }] }` (audio files, showfiles and folders only; empty path = home dir) |

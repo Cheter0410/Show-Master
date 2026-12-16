@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+
+- `GET /api/v1/health`: a short read-only answer for a monitor such as Pulse: version, a fingerprint of the
+  show (to compare main and backup computer), missing audio files, pre-flight errors, audio device,
+  underruns, timecode and the main/backup link. It needs no login and holds no PINs or paths; names of the
+  show and its cues only while the view page needs no PIN.
+
 ## 1.7.0
 
 - Notice from Pulse, the suite's network monitor: when a device turns red there, Show Master shows it in the
