@@ -1,4 +1,5 @@
 // Setup dialog: audio device, output patch (speaker setup), MIDI, timecode, remote, hotkeys, general.
+import { IconCheck, IconEdit, IconExport, IconFolder, IconLink, IconPause, IconPlay, IconPlus, IconReset, IconStop, IconTrash, IconX } from "../components/icons";
 import { useEffect, useState } from "react";
 import { diagnosticsUrl, qrUrl, TC_RATES, type PatchGroup, type PatchOutput, type ShowPatch, type State, type TcJump, type TimerAlarm } from "../api";
 import { run } from "../commands";
@@ -96,17 +97,17 @@ function PatchSetup({ doc }: { doc: State }) {
                 <td className="num">{i + 1}</td>
                 <td><TextField value={o.name} ariaLabel={`Output ${i + 1} name`} onCommit={(v) => setOutputs(outputs.map((x, j) => (j === i ? { ...x, name: v } : x)))} /></td>
                 <td><Select value={o.channel} options={chOptions} onChange={(v) => setOutputs(outputs.map((x, j) => (j === i ? { ...x, channel: v } : x)))} width={190} /></td>
-                <td><button className="btn small" aria-label={`Remove output ${i + 1}`} onClick={() => removeOutput(i)}>✕</button></td>
+                <td><button className="btn small quiet danger icon-only" aria-label={`Remove output ${i + 1}`} onClick={() => removeOutput(i)}><IconTrash /></button></td>
               </tr>
             ))}
             {outputs.length === 0 ? <tr><td colSpan={4} className="muted">No outputs – add one or apply a layout.</td></tr> : null}
           </tbody>
         </table>
         <div className="setup-actions">
-          <button className="btn small" data-testid="patch-add-output" onClick={() => setOutputs([...outputs, { name: `Out ${outputs.length + 1}`, channel: nextFree() }])}>+ Add output</button>
+          <button className="btn small" data-testid="patch-add-output" onClick={() => setOutputs([...outputs, { name: `Out ${outputs.length + 1}`, channel: nextFree() }])}><IconPlus /> Add output</button>
           <span className="spacer" />
           <Select value={layout} options={doc.layouts.map((l) => ({ value: l, label: l }))} onChange={setLayout} width={110} ariaLabel="Layout template" />
-          <button className="btn small" onClick={() => setConfirm(true)} disabled={doc.layouts.length === 0}>Apply layout…</button>
+          <button className="btn small" onClick={() => setConfirm(true)} disabled={doc.layouts.length === 0}><IconCheck /> Apply layout…</button>
         </div>
         <p className="hint">Removing or re-ordering outputs changes what existing cue routings point to – check the Routing tab of your audio cues afterwards.</p>
       </div>
@@ -118,7 +119,7 @@ function PatchSetup({ doc }: { doc: State }) {
             <div className="group-head">
               <TextField value={g.name} ariaLabel={`Group ${gi + 1} name`} onCommit={(v) => setGroups(groups.map((x, j) => (j === gi ? { ...x, name: v } : x)))} />
               <Select value={g.layout} options={[...new Set([...doc.layouts, g.layout])].map((l) => ({ value: l, label: l }))} onChange={(v) => setGroups(groups.map((x, j) => (j === gi ? { ...x, layout: v } : x)))} width={100} ariaLabel="Group layout" />
-              <button className="btn small" aria-label={`Remove group ${g.name}`} onClick={() => setGroups(groups.filter((_, j) => j !== gi))}>✕</button>
+              <button className="btn small quiet danger icon-only" aria-label={`Remove group ${g.name}`} onClick={() => setGroups(groups.filter((_, j) => j !== gi))}><IconTrash /></button>
             </div>
             <div className="chips">
               {outputs.map((o, oi) => {
@@ -133,7 +134,7 @@ function PatchSetup({ doc }: { doc: State }) {
           </div>
         ))}
         <div className="setup-actions">
-          <button className="btn small" data-testid="patch-add-group" onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, layout: doc.layouts.includes("stereo") ? "stereo" : doc.layouts[0] ?? "stereo", outputs: [] }])}>+ Add group</button>
+          <button className="btn small" data-testid="patch-add-group" onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, layout: doc.layouts.includes("stereo") ? "stereo" : doc.layouts[0] ?? "stereo", outputs: [] }])}><IconPlus /> Add group</button>
         </div>
       </div>
       {confirm ? (
@@ -172,7 +173,7 @@ function MidiSetup({ doc }: { doc: State }) {
                   <td>
                     <Select value={p.device} options={[{ value: "", label: "— unassigned —" }, ...[...new Set([...ports, ...(missing ? [p.device] : [])])].map((d) => ({ value: d, label: missing && d === p.device ? `${d} (not connected)` : d }))]} onChange={(v) => setAliases(aliases.map((x, j) => (j === i ? { ...x, device: v } : x)))} width={220} />
                   </td>
-                  <td><button className="btn small" aria-label={`Remove alias ${p.name}`} onClick={() => setAliases(aliases.filter((_, j) => j !== i))}>✕</button></td>
+                  <td><button className="btn small quiet danger icon-only" aria-label={`Remove alias ${p.name}`} onClick={() => setAliases(aliases.filter((_, j) => j !== i))}><IconTrash /></button></td>
                 </tr>
               );
             })}
@@ -180,9 +181,9 @@ function MidiSetup({ doc }: { doc: State }) {
           </tbody>
         </table>
         <div className="setup-actions">
-          <button className="btn small" onClick={() => setAliases([...aliases, { name: `Port ${aliases.length + 1}`, device: ports[0] ?? "" }])}>+ Add alias</button>
+          <button className="btn small" onClick={() => setAliases([...aliases, { name: `Port ${aliases.length + 1}`, device: ports[0] ?? "" }])}><IconPlus /> Add alias</button>
           <span className="spacer" />
-          <button className="btn small" onClick={() => void run({ cmd: "midi_panic" })}>MIDI panic (all notes off)</button>
+          <button className="btn small" onClick={() => void run({ cmd: "midi_panic" })}><IconStop /> MIDI panic (all notes off)</button>
         </div>
         <p className="hint">Detected devices: {ports.length ? ports.join(", ") : "none"}</p>
       </div>
@@ -198,13 +199,13 @@ function MidiSetup({ doc }: { doc: State }) {
             <li key={i}>
               <span className="mono">{a}</span>
               <span className="spacer" />
-              <button className="btn small" onClick={() => void run({ cmd: "rtp_connect", addr: a }).then((ok) => ok && toast(`Inviting ${a}…`, "info", 2000))}>Connect</button>
-              <button className="btn small" aria-label={`Remove ${a}`} onClick={() => us({ rtp_midi: { connect_to: rtp.connect_to.filter((_, j) => j !== i) } })}>✕</button>
+              <button className="btn small" onClick={() => void run({ cmd: "rtp_connect", addr: a }).then((ok) => ok && toast(`Inviting ${a}…`, "info", 2000))}><IconLink /> Connect</button>
+              <button className="btn small quiet danger icon-only" aria-label={`Remove ${a}`} onClick={() => us({ rtp_midi: { connect_to: rtp.connect_to.filter((_, j) => j !== i) } })}><IconTrash /></button>
             </li>
           ))}
           <li>
             <input className="input mono" placeholder="192.168.1.20:5004" value={addr} aria-label="Peer address" onChange={(e) => setAddr(e.target.value)} />
-            <button className="btn small" disabled={!validAddr || rtp.connect_to.includes(addr.trim())} onClick={() => { us({ rtp_midi: { connect_to: [...rtp.connect_to, addr.trim()] } }); setAddr(""); }}>Add</button>
+            <button className="btn small" disabled={!validAddr || rtp.connect_to.includes(addr.trim())} onClick={() => { us({ rtp_midi: { connect_to: [...rtp.connect_to, addr.trim()] } }); setAddr(""); }}><IconPlus /> Add</button>
           </li>
         </ul>
         <h4>Peers</h4>
@@ -247,9 +248,9 @@ function TimecodeSetup({ doc }: { doc: State }) {
           <Select value={tc.mode} options={[{ value: "freerun" as const, label: "Free run" }, { value: "transport" as const, label: "Follows transport (pause / stop)" }]} onChange={(v) => set({ mode: v })} width={260} />
         </Row>
         <Row label="Test">
-          <button className="btn small" onClick={() => void run({ cmd: "tc_start" })}>Start</button>
-          <button className="btn small" onClick={() => void run({ cmd: "tc_pause" })}>Pause</button>
-          <button className="btn small" onClick={() => void run({ cmd: "tc_stop" })}>Stop</button>
+          <button className="btn small" onClick={() => void run({ cmd: "tc_start" })}><IconPlay /> Start</button>
+          <button className="btn small" onClick={() => void run({ cmd: "tc_pause" })}><IconPause /> Pause</button>
+          <button className="btn small" onClick={() => void run({ cmd: "tc_stop" })}><IconStop /> Stop</button>
         </Row>
         <h4>When timecode jumps</h4>
         {doc.show.cue_lists.map((l) => (
@@ -315,7 +316,7 @@ function RemoteSetup({ doc, token }: { doc: State; token: string }) {
                 <td className="mono">{c.addr}</td>
                 <td className="num">{formatWallClock(c.since_ms)}</td>
                 <td className="ellipsis agent" title={c.agent}>{shortAgent(c.agent)}</td>
-                <td>{c.id === myId ? <span className="muted">this window</span> : <button className="btn small danger" data-testid="kick" onClick={() => void run({ cmd: "kick_client", id: c.id })}>Disconnect</button>}</td>
+                <td>{c.id === myId ? <span className="muted">this window</span> : <button className="btn small danger" data-testid="kick" onClick={() => void run({ cmd: "kick_client", id: c.id })}><IconX /> Disconnect</button>}</td>
               </tr>
             ))}
             {doc.remote.clients.length === 0 ? <tr><td colSpan={5} className="muted">No clients</td></tr> : null}
@@ -406,9 +407,9 @@ function HotkeySetup({ doc }: { doc: State }) {
                 <td>{capturing === a ? <span className="hk-capture">Press a key…</span> : key ? <kbd>{formatCombo(key)}</kbd> : <span className="muted">not set</span>}</td>
                 <td className="hk-buttons">
                   <button className={`btn small${capturing === a ? " primary" : ""}`} data-testid={`hk-set-${a}`} onClick={() => { setWarning(null); setCapturing(capturing === a ? null : a); }}>
-                    {capturing === a ? "Cancel" : "Change…"}
+                    {capturing === a ? <IconX /> : <IconEdit />} {capturing === a ? "Cancel" : "Change…"}
                   </button>
-                  <button className="btn small" disabled={!key} onClick={() => commit(clearHotkey(hotkeys, a))}>Clear</button>
+                  <button className="btn small" disabled={!key} onClick={() => commit(clearHotkey(hotkeys, a))}><IconX /> Clear</button>
                 </td>
               </tr>
             );
@@ -416,7 +417,7 @@ function HotkeySetup({ doc }: { doc: State }) {
         </tbody>
       </table>
       <div className="setup-actions">
-        <button className="btn small" data-testid="hk-reset" onClick={() => { setWarning(null); commit({ ...DEFAULT_HOTKEYS }); }}>Reset to defaults</button>
+        <button className="btn small" data-testid="hk-reset" onClick={() => { setWarning(null); commit({ ...DEFAULT_HOTKEYS }); }}><IconReset /> Reset to defaults</button>
         <span className="hint">Hotkeys are stored in the show file and work in this desktop window.</span>
       </div>
     </div>
@@ -452,15 +453,15 @@ function GeneralSetup({ doc, token }: { doc: State; token: string }) {
               <span className="unit">at</span>
               <TimeField value={a.at} width={100} ariaLabel="Alarm time" onCommit={(v) => setAlarms(s.timer_alarms.map((x, j) => (j === i ? { ...x, at: v ?? 0 } : x)))} />
               <TextField value={a.label} ariaLabel="Alarm label" onCommit={(v) => setAlarms(s.timer_alarms.map((x, j) => (j === i ? { ...x, label: v } : x)))} />
-              <button className="btn small" aria-label="Remove alarm" onClick={() => setAlarms(s.timer_alarms.filter((_, j) => j !== i))}>✕</button>
+              <button className="btn small quiet danger icon-only" aria-label="Remove alarm" onClick={() => setAlarms(s.timer_alarms.filter((_, j) => j !== i))}><IconTrash /></button>
             </li>
           ))}
-          <li><button className="btn small" data-testid="alarm-add" onClick={() => setAlarms([...s.timer_alarms, { at: 3600, label: "Alarm" }])}>+ Add alarm</button></li>
+          <li><button className="btn small" data-testid="alarm-add" onClick={() => setAlarms([...s.timer_alarms, { at: 3600, label: "Alarm" }])}><IconPlus /> Add alarm</button></li>
         </ul>
         <h4>Maintenance</h4>
         <div className="setup-actions">
-          <button className="btn small" onClick={() => void run({ cmd: "collect_media" }).then((ok) => ok && toast("Media collected into the show folder", "info"))}>Collect media into show folder</button>
-          <a className="btn small" href={diagnosticsUrl(token)} target="_blank" rel="noreferrer">Diagnostics bundle</a>
+          <button className="btn small" onClick={() => void run({ cmd: "collect_media" }).then((ok) => ok && toast("Media collected into the show folder", "info"))}><IconFolder /> Collect media into show folder</button>
+          <a className="btn small" href={diagnosticsUrl(token)} target="_blank" rel="noreferrer"><IconExport /> Diagnostics bundle</a>
         </div>
         <p className="hint">Show Master {doc.version}</p>
       </div>

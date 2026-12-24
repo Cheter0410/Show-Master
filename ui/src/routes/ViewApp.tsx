@@ -1,5 +1,6 @@
 // /view – read-only monitor (what `showmaster.local` opens on a tablet). This screen must never
 // contain a control that sends a command; "Control" only navigates to /remote (control PIN).
+import { IconLock, IconScreen } from "../components/icons";
 import { useEffect } from "react";
 import { Clocks } from "../components/Clocks";
 import { CueList } from "../components/CueList";
@@ -22,10 +23,10 @@ export function ViewApp() {
         <span className={`mode-badge ${mode}`}>{mode === "live" ? "LIVE" : mode === "rehearsal" ? "REHEARSAL" : "EDIT"}</span>
         <span className="mode-badge view">VIEW ONLY</span>
         <a className="btn ghost r-switch" href="/stage" data-testid="to-stage" title="Big stage manager view">
-          Stage
+          <IconScreen /> Stage
         </a>
         <a className="btn r-switch" href="/remote" data-testid="to-remote" title="Control the show (asks for the control PIN)">
-          Control
+          <IconLock /> Control
         </a>
       </header>
       <div className="v-clocks">

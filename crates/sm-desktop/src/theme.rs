@@ -19,7 +19,10 @@ pub const MUTED: Color32 = crate::ui_kit::c::TEXT2;
 pub const GO: Color32 = Color32::from_rgb(21, 128, 61);
 pub const PANIC: Color32 = Color32::from_rgb(185, 28, 28);
 pub const LIVE: Color32 = Color32::from_rgb(220, 38, 38);
-pub const EDIT: Color32 = Color32::from_rgb(37, 99, 235);
+/// The app's green as a background under white text (6 : 1).
+pub const ACCENT_BG: Color32 = Color32::from_rgb(24, 100, 52);
+/// Selected cues: neutral and light. Green rows are the cue standing by, blue ones run.
+pub const SELECTED: Color32 = Color32::from_rgb(62, 70, 83);
 pub const REHEARSAL: Color32 = Color32::from_rgb(245, 158, 11);
 
 /// Cue colour names used in the show file -> swatch.
@@ -50,6 +53,14 @@ pub fn apply(ctx: &egui::Context, high_contrast: bool, touch: bool) {
             },
         );
     }
+    crate::ui_buttons::install(
+        ctx,
+        crate::ui_kit::Brand {
+            color: NEXT,
+            on: crate::ui_kit::c::INK,
+        },
+    );
+    crate::btn::set_high_contrast(ctx, high_contrast);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     let mut v = if high_contrast {
         Visuals::dark()
@@ -66,12 +77,19 @@ pub fn apply(ctx: &egui::Context, high_contrast: bool, touch: bool) {
         v.widgets.inactive.bg_stroke = Stroke::new(1.5, Color32::from_gray(220));
         v.widgets.inactive.weak_bg_fill = Color32::from_gray(30);
     }
+    v.hyperlink_color = Color32::from_rgb(134, 239, 172);
+    // Empty boxes and radio buttons: a frame that can be seen (3 : 1) on every surface.
+    v.widgets.inactive.bg_fill = Color32::from_rgb(82, 91, 106);
     v.window_corner_radius = CornerRadius::same(crate::ui_kit::r::L);
-    if high_contrast {
-        v.selection.bg_fill = Color32::from_rgb(37, 72, 140);
-    }
+    // Marked text, the filled part of sliders, chosen entries: the app's green, dark enough for
+    // white text. (Selected cues have their own colour, see `SELECTED`.)
+    v.selection.bg_fill = ACCENT_BG;
+    // Also the frame of the field being typed in; 7 : 1 as text on `ACCENT_BG`.
+    v.selection.stroke = Stroke::new(1.5, Color32::from_rgb(187, 247, 208));
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    // Dialogs and menus: text does not touch the edge.
+    style.spacing.menu_margin = egui::Margin::same(12);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.interact_size.y = 26.0;
     // Dense: the setup's general page fits a 760 × 540 window without scrolling.

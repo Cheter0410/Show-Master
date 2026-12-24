@@ -1,4 +1,5 @@
 // Desktop app (`/`, role admin): Edit mode (table + inspector) and Live mode (dashboard).
+import { IconReset, IconTrash } from "../components/icons";
 import { useEffect, useRef, useState } from "react";
 import { fireGo, pressPanic, run, toggleMode, transport } from "../commands";
 import { Confirm, Modal } from "../components/Modal";
@@ -172,10 +173,10 @@ export function DesktopApp() {
           footer={
             <>
               <button className="btn danger" onClick={() => void run({ cmd: "recover", accept: false })}>
-                Discard autosave
+                <IconTrash /> Discard autosave
               </button>
               <button className="btn primary" data-autofocus onClick={() => void run({ cmd: "recover", accept: true })}>
-                Recover
+                <IconReset /> Recover
               </button>
             </>
           }

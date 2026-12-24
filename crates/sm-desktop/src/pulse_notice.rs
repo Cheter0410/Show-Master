@@ -2,6 +2,7 @@
 //! floats: nothing moves under the finger in Live mode, and it stays clear of
 //! GO and PANIC. "Hide" puts the shown problems away until a new one comes.
 
+use crate::btn::{button, Icon};
 use crate::model::{PulseInfo, PulseProblem};
 use crate::theme;
 use crate::ui_kit::{self, c, r, sp, ts};
@@ -92,7 +93,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         ui_kit::status(ui, ui_kit::Status::Error, "Pulse", ts::TITLE);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             hide = ui
-                                .button("Hide")
+                                .add(button(Icon::Close, "Hide").quiet())
                                 .on_hover_text("Until there is a new problem")
                                 .clicked();
                         });

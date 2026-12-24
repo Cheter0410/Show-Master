@@ -1,3 +1,4 @@
+import { IconClock, IconExport, IconImport, IconPower } from "../components/icons";
 import { useState, type ReactNode } from "react";
 import { errorCode, errorText, send } from "../commands";
 import { Confirm, Modal } from "../components/Modal";
@@ -37,7 +38,7 @@ export function UpdateButton() {
   return (
     <>
       <button className="btn update-btn" onClick={() => setOpen(true)} data-testid="tb-update" title="A new version of Show Master is available">
-        {label}
+        <IconImport /> {label}
       </button>
       {open ? (
         <Modal
@@ -47,14 +48,14 @@ export function UpdateButton() {
           footer={
             <>
               <button className="btn" onClick={() => setOpen(false)} data-autofocus>
-                Later
+                <IconClock /> Later
               </button>
               <a className="btn" href={u.download_page} target="_blank" rel="noreferrer">
-                Download page
+                <IconExport /> Download page
               </a>
               {u.automatic ? (
                 <button className="btn primary" disabled={busy} onClick={() => void install()} data-testid="update-install">
-                  {busy ? label : "Update and restart"}
+                  <IconImport /> {busy ? label : "Update and restart"}
                 </button>
               ) : null}
             </>
@@ -123,8 +124,8 @@ export function QuitButton({ className = "" }: { className?: string }) {
   const q = useQuit();
   return (
     <>
-      <button className={`btn${className ? ` ${className}` : ""}`} onClick={q.ask} data-testid="tb-quit" title="Quit Show Master">
-        Quit
+      <button className={`btn quiet${className ? ` ${className}` : ""}`} onClick={q.ask} data-testid="tb-quit" title="Quit Show Master">
+        <IconPower /> Quit
       </button>
       {q.dialogs}
     </>

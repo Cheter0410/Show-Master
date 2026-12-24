@@ -156,7 +156,7 @@ export function MenuButton(p: { label: ReactNode; items: MenuItem[]; className?:
         }}
       >
         {p.label}
-        {p.caret !== false ? <IconChevronDown size={12} /> : null}
+        {p.caret !== false ? <span className="caret"><IconChevronDown size={12} /></span> : null}
       </button>
       {at ? <Menu at={at} items={p.items} heading={p.heading} onClose={() => setAt(null)} testId={p.testId ? `${p.testId}-list` : undefined} /> : null}
     </>

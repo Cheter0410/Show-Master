@@ -1,6 +1,7 @@
 // Quick edits on the tablet (/remote): the everyday fields of one cue, big enough for touch.
 // The detailed editing happens on the host computer; the server only lets the tablet change
 // these fields (no new cues, files or targets). In Live mode only notes and level can change.
+import { IconCheck, IconPlus, IconTrash } from "./icons";
 import { CUE_COLORS, type AudioKind, type ContinueMode, type Cue, type CuePatch, type FadeKind, type Loop } from "../api";
 import { run } from "../commands";
 import { cueLabel } from "../cues";
@@ -55,7 +56,7 @@ export function QuickEdit({ cueId, onClose }: { cueId: number; onClose: () => vo
       testId="quick-edit"
       footer={
         <button className="btn primary big" data-autofocus onClick={onClose} data-testid="quick-edit-done">
-          Done
+          <IconCheck /> Done
         </button>
       }
     >
@@ -165,7 +166,7 @@ function Loops({ cue, k, live }: { cue: Cue; k: AudioKind; live: boolean }) {
               <TimeField value={l.end} disabled={live} width={90} ariaLabel={`Loop ${i + 1} to`} onCommit={(v) => change(i, { end: v ?? 0 })} />
             </label>
             <button className="btn danger" disabled={live} aria-label={`Remove loop ${i + 1}`} onClick={() => save(loops.filter((_, j) => j !== i))}>
-              Remove
+              <IconTrash /> Remove
             </button>
           </div>
           <div className="qe-loop-row">
@@ -192,7 +193,7 @@ function Loops({ cue, k, live }: { cue: Cue; k: AudioKind; live: boolean }) {
         </div>
       ))}
       <button className="btn" disabled={live} onClick={add} data-testid="qe-add-loop">
-        Add loop
+        <IconPlus /> Add loop
       </button>
       <span className="hint"> passes 0 = until released</span>
     </>

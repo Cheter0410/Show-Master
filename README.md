@@ -84,7 +84,7 @@ Die Installer liegen auf der [Download-Seite](https://github.com/Cheter0410/show
 ### Updates
 
 Wie bei Beamweave: Beim Start fragt Show Master die Download-Seite nach einer neueren Version. Gibt es
-eine, erscheint oben ein grüner Knopf **Update x.y.z**; ein Klick lädt sie, prüft die SHA-256-Prüfsumme,
+eine, erscheint oben der Knopf **Update x.y.z**; ein Klick lädt sie, prüft die SHA-256-Prüfsumme,
 installiert und startet neu. Unter Linux führt der Knopf zur Download-Seite.
 
 - Installiert wird nur auf Knopfdruck, nie im Live-Modus, nie während Cues laufen und nur mit

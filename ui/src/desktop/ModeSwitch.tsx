@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { confirmLive, forceEdit, getModeDialog, leaveTarget, requestMode, setModeDialog, subscribeModeDialog } from "../commands";
 import { Confirm, Modal } from "../components/Modal";
-import { IconError, IconInfo, IconWarn } from "../components/icons";
+import { IconEdit, IconError, IconInfo, IconPlay, IconWarn } from "../components/icons";
 import { cueLabel, findCue } from "../cues";
 import { setApp, useApp } from "../store";
 import type { PreflightIssue } from "../api";
@@ -57,10 +57,10 @@ export function ModeDialogs() {
       footer={
         <>
           <button className="btn" data-testid="preflight-back" onClick={() => setModeDialog(null)}>
-            Back to edit
+            <IconEdit /> Back to edit
           </button>
           <button className={`btn ${errors ? "danger" : "primary"}`} data-testid="preflight-go" data-autofocus onClick={() => void confirmLive()}>
-            {errors || warnings ? "Go live anyway" : "Go live"}
+            <IconPlay /> {errors || warnings ? "Go live anyway" : "Go live"}
           </button>
         </>
       }

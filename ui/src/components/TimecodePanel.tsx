@@ -1,4 +1,5 @@
 // Timecode generator controls for /remote (role `control`): start, pause, resume, stop, locate.
+import { IconNext, IconPause, IconPlay, IconSkipBack, IconStop } from "./icons";
 import { useState } from "react";
 import { run } from "../commands";
 import { useApp } from "../store";
@@ -22,22 +23,22 @@ export function TimecodePanel() {
       </div>
       <div className="r-tc-buttons">
         <button className="btn big" data-testid="tc-start" disabled={external} onClick={() => void run({ cmd: "tc_start" })}>
-          Start
+          <IconSkipBack /> Start
         </button>
         <button className="btn big" data-testid="tc-pause" disabled={!running} onClick={() => void run({ cmd: "tc_pause" })}>
-          Pause
+          <IconPause /> Pause
         </button>
         <button className="btn big" data-testid="tc-resume" disabled={running} onClick={() => void run({ cmd: "tc_resume" })}>
-          Resume
+          <IconPlay /> Resume
         </button>
-        <button className="btn big" data-testid="tc-stop" disabled={external} onClick={() => void run({ cmd: "tc_stop" })}>
-          Stop
+        <button className="btn danger big" data-testid="tc-stop" disabled={external} onClick={() => void run({ cmd: "tc_stop" })}>
+          <IconStop /> Stop
         </button>
       </div>
       <div className="r-tc-locate">
         <TcField value={to} rate={rate} nullable ariaLabel="Locate to timecode" testId="tc-locate" disabled={external} onCommit={setTo} placeholder={start} />
         <button className="btn big" data-testid="tc-locate-go" disabled={external || !to} onClick={() => to && void run({ cmd: "tc_relocate", to })}>
-          Locate
+          <IconNext /> Locate
         </button>
       </div>
     </div>

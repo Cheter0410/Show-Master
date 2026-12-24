@@ -4,6 +4,7 @@
 
 use super::{banner, heading, hint, SetupState};
 use crate::app::{App, ACTIONS};
+use crate::btn::{button, Icon};
 use crate::global_hotkeys::{self as global, Edit, Status};
 use crate::model::UiState;
 use crate::theme;
@@ -242,14 +243,14 @@ pub(super) fn hotkeys_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                 ui.horizontal(|ui| {
                     if capturing {
                         if ui
-                            .button("Cancel")
+                            .add(button(Icon::Close, "Cancel").quiet().small())
                             .on_hover_text(format!("Stop waiting for a key for {label}"))
                             .clicked()
                         {
                             st.capture = None;
                         }
                         if ui
-                            .button("Use Esc")
+                            .add(button(Icon::Check, "Use Esc").small())
                             .on_hover_text(format!("Assign the Escape key to {label}"))
                             .clicked()
                         {
@@ -257,7 +258,7 @@ pub(super) fn hotkeys_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                         }
                     } else {
                         let set = ui
-                            .button("Set…")
+                            .add(button(Icon::Edit, "Set…").quiet().small())
                             .on_hover_text(format!("Set the key for {label}"));
                         if set.clicked() {
                             set.surrender_focus();
@@ -265,7 +266,10 @@ pub(super) fn hotkeys_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                             st.capture = Some(action.to_string());
                         }
                         if ui
-                            .add_enabled(!keys.is_empty(), egui::Button::new("Clear"))
+                            .add_enabled(
+                                !keys.is_empty(),
+                                button(Icon::Close, "Clear").quiet().small(),
+                            )
                             .on_hover_text(format!("Remove the key of {label}"))
                             .clicked()
                         {
@@ -283,7 +287,7 @@ pub(super) fn hotkeys_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             }
         });
     ui.add_space(8.0);
-    if ui.button("Reset to defaults").clicked() {
+    if ui.add(button(Icon::Refresh, "Reset to defaults")).clicked() {
         commit(st, hotkeys, &sm_core::model::default_hotkeys());
         st.hotkey_warning = None;
         st.capture = None;
@@ -356,7 +360,7 @@ fn global_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                 ui.horizontal(|ui| {
                     if capturing {
                         if ui
-                            .button("Cancel")
+                            .add(button(Icon::Close, "Cancel").quiet().small())
                             .on_hover_text(format!(
                                 "Stop waiting for a system-wide key for {label}"
                             ))
@@ -366,7 +370,7 @@ fn global_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                         }
                     } else {
                         let set = ui
-                            .button("Set…")
+                            .add(button(Icon::Edit, "Set…").quiet().small())
                             .on_hover_text(format!("Set the system-wide key for {label}"));
                         if set.clicked() {
                             set.surrender_focus();
@@ -376,7 +380,10 @@ fn global_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                             st.hotkey_warning = None;
                         }
                         if ui
-                            .add_enabled(combo.is_some(), egui::Button::new("Clear"))
+                            .add_enabled(
+                                combo.is_some(),
+                                button(Icon::Close, "Clear").quiet().small(),
+                            )
                             .on_hover_text(format!("Remove the system-wide key of {label}"))
                             .clicked()
                         {
@@ -399,7 +406,7 @@ fn global_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     ui.horizontal(|ui| {
         let failed = p.status.values().any(|s| matches!(s, Status::Failed(_)));
         if ui
-            .add_enabled(failed, egui::Button::new("Try again"))
+            .add_enabled(failed, button(Icon::Refresh, "Try again"))
             .on_hover_text("Register the combinations that failed again")
             .clicked()
         {
@@ -408,7 +415,7 @@ fn global_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         if ui
             .add_enabled(
                 !p.combos.is_empty(),
-                egui::Button::new("Remove all system-wide keys"),
+                button(Icon::Trash, "Remove all system-wide keys").danger(),
             )
             .clicked()
         {

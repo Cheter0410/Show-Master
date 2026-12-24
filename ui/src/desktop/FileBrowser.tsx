@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { fetchFs, HttpError, type FsEntry, type FsListing } from "../api";
 import { Modal } from "../components/Modal";
-import { IconFile, IconFolder, IconUp } from "../components/icons";
+import { IconCheck, IconChevronRight, IconFile, IconFolder, IconUp, IconX } from "../components/icons";
 import { isAudioPath } from "../platform";
 import { getApp } from "../store";
 
@@ -77,10 +77,10 @@ export function FileBrowser(p: { mode: FileMode; initialPath?: string; multiple?
             <span className="muted fb-count">{sel.length > 1 ? `${sel.length} files selected` : ""}</span>
           )}
           <button className="btn" onClick={p.onClose}>
-            Cancel
+            <IconX /> Cancel
           </button>
           <button className="btn primary" disabled={!canConfirm} onClick={confirm} data-testid="fb-ok">
-            {p.mode === "save-show" ? (overwrites ? "Overwrite" : "Save") : p.mode === "open-show" ? "Open" : "Add"}
+            <IconCheck /> {p.mode === "save-show" ? (overwrites ? "Overwrite" : "Save") : p.mode === "open-show" ? "Open" : "Add"}
           </button>
         </>
       }
@@ -118,7 +118,7 @@ export function FileBrowser(p: { mode: FileMode; initialPath?: string; multiple?
             <span className="ellipsis fb-entry-name">{e.name}</span>
             {e.dir ? (
               <button className="btn small" onClick={() => load(e.path)}>
-                Open
+                <IconChevronRight /> Open
               </button>
             ) : (
               <span className="muted num">{formatSize(e.size)}</span>

@@ -5,6 +5,7 @@
 
 use super::fields::{self, Opts};
 use super::{audio, cue_label, fmt_secs, parse_db, parse_secs, type_label, EditState, Out};
+use crate::btn::{button, Icon};
 use crate::model::{Tick, UiState};
 use crate::theme;
 use egui::{vec2, Color32, Id, RichText, Sense, Stroke, Ui};
@@ -45,7 +46,7 @@ pub struct InspectorState {
 fn hide_button(ui: &mut Ui, st: &mut InspectorState) {
     if st.collapsible
         && ui
-            .button("Hide")
+            .add(button(Icon::Down, "Hide").quiet())
             .accessible_name("Hide inspector")
             .on_hover_text("Fold the inspector away to give the cue table more room")
             .clicked()
@@ -141,7 +142,7 @@ fn single(
     let mut collapse = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(type_label(cue).to_uppercase())
+            RichText::new(type_label(cue))
                 .small()
                 .strong()
                 .color(theme::MUTED),
@@ -160,7 +161,7 @@ fn single(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if collapsible
                 && ui
-                    .button("Hide")
+                    .add(button(Icon::Down, "Hide").quiet())
                     .accessible_name("Hide inspector")
                     .on_hover_text("Fold the inspector away to give the cue table more room")
                     .clicked()
@@ -168,7 +169,7 @@ fn single(
                 collapse = true;
             }
             if ui
-                .button(RichText::new("Delete").color(theme::ERROR))
+                .add(button(Icon::Trash, "Delete").danger())
                 .accessible_name("Delete this cue")
                 .on_hover_text("Delete the selected cue(s) (Delete / Backspace key)")
                 .clicked()
@@ -176,7 +177,7 @@ fn single(
                 out.push(Out::Action("delete"));
             }
             if ui
-                .add_enabled(running, egui::Button::new("Stop"))
+                .add_enabled(running, button(Icon::Stop, "Stop"))
                 .accessible_name("Stop cue")
                 .on_hover_text("Stop this cue")
                 .clicked()
@@ -184,7 +185,7 @@ fn single(
                 out.push(Out::Cmd(json!({ "cmd": "stop_cue", "cue": cue.id })));
             }
             if ui
-                .button(RichText::new("Preview").color(theme::NEXT))
+                .add(button(Icon::Play, "Preview"))
                 .accessible_name("Preview")
                 .on_hover_text("Start this cue now without moving the playhead")
                 .clicked()
@@ -513,7 +514,7 @@ fn timing_tab(ui: &mut Ui, show: &Show, cue: &Cue, edit: &mut EditState, out: &m
             );
             if cue.tc_trigger.is_some()
                 && ui
-                    .small_button("Clear")
+                    .add(button(Icon::Close, "Clear").quiet().small())
                     .accessible_name("Clear TC trigger")
                     .clicked()
             {
@@ -765,6 +766,35 @@ fn fade_crosspoints(ui: &mut Ui, show: &Show, cue: &Cue, edit: &mut EditState, o
     }
     let mut next = points.clone();
     let mut changed = false;
+    // Above the list: always in the same place, however many levels there are.
+    ui.horizontal_wrapped(|ui| {
+        if ui.add(button(Icon::Plus, "Add level")).clicked() {
+            next.push(sm_core::model::Crosspoint {
+                src: 0,
+                out: 0,
+                db: 0.0,
+            });
+            changed = true;
+        }
+        let target_routing = match target.map(|t| &t.kind) {
+            Some(CueKind::Audio(a)) => Some(a.effective_routing(show.patch.outputs.len())),
+            _ => None,
+        };
+        if let Some(r) = target_routing {
+            if ui
+                .add(button(Icon::Duplicate, "Start from target's routing").quiet())
+                .on_hover_text("Copy the target cue's current routing, then change the levels")
+                .clicked()
+            {
+                next = r;
+                changed = true;
+            }
+        }
+        if !points.is_empty() && ui.add(button(Icon::Close, "Clear").quiet()).clicked() {
+            next.clear();
+            changed = true;
+        }
+    });
     egui::Grid::new(Id::unique(("fade_xp", id)))
         .num_columns(5)
         .spacing(vec2(10.0, 4.0))
@@ -820,41 +850,16 @@ fn fade_crosspoints(ui: &mut Ui, show: &Show, cue: &Cue, edit: &mut EditState, o
                     );
                     ui.label("dB");
                 });
-                if ui.small_button("Remove").clicked() {
+                if ui
+                    .add(button(Icon::Trash, "Remove").remove().small())
+                    .clicked()
+                {
                     next.remove(i.min(next.len().saturating_sub(1)));
                     changed = true;
                 }
                 ui.end_row();
             }
         });
-    ui.horizontal(|ui| {
-        if ui.button("Add level").clicked() {
-            next.push(sm_core::model::Crosspoint {
-                src: 0,
-                out: 0,
-                db: 0.0,
-            });
-            changed = true;
-        }
-        let target_routing = match target.map(|t| &t.kind) {
-            Some(CueKind::Audio(a)) => Some(a.effective_routing(show.patch.outputs.len())),
-            _ => None,
-        };
-        if let Some(r) = target_routing {
-            if ui
-                .button("Start from target's routing")
-                .on_hover_text("Copy the target cue's current routing, then change the levels")
-                .clicked()
-            {
-                next = r;
-                changed = true;
-            }
-        }
-        if !points.is_empty() && ui.button("Clear").clicked() {
-            next.clear();
-            changed = true;
-        }
-    });
     if changed {
         send(out, &next);
     }
@@ -2162,13 +2167,13 @@ fn bulk_body(ui: &mut Ui, cues: &[&Cue], edit: &mut EditState, out: &mut Vec<Out
                 label(ui, "Armed");
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(armed != Some(true), egui::Button::new("Arm all"))
+                        .add_enabled(armed != Some(true), button(Icon::Check, "Arm all"))
                         .clicked()
                     {
                         out.push(patch(json!({ "armed": true })));
                     }
                     if ui
-                        .add_enabled(armed != Some(false), egui::Button::new("Disarm all"))
+                        .add_enabled(armed != Some(false), button(Icon::Close, "Disarm all"))
                         .clicked()
                     {
                         out.push(patch(json!({ "armed": false })));
@@ -2246,7 +2251,7 @@ fn bulk_body(ui: &mut Ui, cues: &[&Cue], edit: &mut EditState, out: &mut Vec<Out
                     if ui
                         .add_enabled(
                             start.is_some() && step.is_some(),
-                            egui::Button::new("Apply"),
+                            button(Icon::Check, "Apply"),
                         )
                         .accessible_name("Apply renumber")
                         .clicked()
@@ -2262,14 +2267,14 @@ fn bulk_body(ui: &mut Ui, cues: &[&Cue], edit: &mut EditState, out: &mut Vec<Out
                 label(ui, "Actions");
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Group")
+                        .add(button(Icon::Folder, "Group"))
                         .accessible_name("Group selected")
                         .clicked()
                     {
                         out.push(Out::CmdSelect(json!({ "cmd": "group_cues", "cues": ids })));
                     }
                     if ui
-                        .button("Duplicate")
+                        .add(button(Icon::Duplicate, "Duplicate"))
                         .accessible_name("Duplicate selected")
                         .clicked()
                     {
@@ -2278,7 +2283,7 @@ fn bulk_body(ui: &mut Ui, cues: &[&Cue], edit: &mut EditState, out: &mut Vec<Out
                         ));
                     }
                     if ui
-                        .button(RichText::new("Delete").color(theme::ERROR))
+                        .add(button(Icon::Trash, "Delete").danger())
                         .accessible_name("Delete selected")
                         .clicked()
                     {

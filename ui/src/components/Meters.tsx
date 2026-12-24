@@ -1,5 +1,6 @@
 // Output meters: one small canvas per device channel, driven by a single rAF loop that reads the
 // latest tick straight from the store (no React re-render at 20 Hz) and applies client-side decay.
+import { IconReset } from "./icons";
 import { useEffect, useRef } from "react";
 import { run } from "../commands";
 import { Slider } from "./fields";
@@ -160,7 +161,7 @@ export function MasterFader({ canControl, touch = false }: { canControl: boolean
       <span className={`master-value num${db > 0 ? " hot" : ""}`}>{formatDb(db)} dB</span>
       {canControl ? (
         <button className="btn small" onClick={() => set(0)} disabled={db === 0} title="Master to 0 dB (also: double-click the fader)">
-          0 dB
+          <IconReset /> 0 dB
         </button>
       ) : null}
     </section>

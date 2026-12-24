@@ -12,7 +12,7 @@ import { ConnDot, Notes } from "../components/Panels";
 import { TimecodePanel } from "../components/TimecodePanel";
 import { Transport } from "../components/Transport";
 import { cueLabel, findCue } from "../cues";
-import { IconChevronDown, IconUp } from "../components/icons";
+import { IconCheck, IconChevronDown, IconChevronRight, IconEdit, IconEye, IconPlay, IconSave, IconUndo, IconUp } from "../components/icons";
 import { keepScreenAwake, loadFlag, saveFlag } from "../platform";
 import { currentListId, toast, useApp } from "../store";
 
@@ -53,23 +53,23 @@ export function RemoteApp() {
           title={mode === "live" ? "Undo works in Edit mode" : "Undo the last change"}
           onClick={() => void run({ cmd: "undo" })}
         >
-          Undo
+          <IconUndo /> Undo
         </button>
         <button
-          className={`btn r-save${dirty ? " primary" : " ghost"}`}
+          className={`btn r-save${dirty ? "" : " ghost"}`}
           data-testid="r-save"
           disabled={!dirty || !hasPath}
           title={hasPath ? "Save the show" : "Save the show on the host computer first"}
           onClick={() => void run({ cmd: "save_show" }).then((ok) => ok && toast("Show saved", "info", 2000))}
         >
-          {dirty ? "Save" : "Saved"}
+          {dirty ? <IconSave /> : <IconCheck />} {dirty ? "Save" : "Saved"}
         </button>
         <ModeSwitch />
         <a className="btn ghost r-switch" href="/view" data-testid="to-view" title="Back to the read-only view">
-          View
+          <IconEye /> View
         </a>
         <button className="btn ghost r-clock-toggle" aria-expanded={!folded} onClick={() => setFolded(!folded)} data-testid="clocks-toggle">
-          Clocks {folded ? <IconChevronDown size={14} /> : <IconUp size={14} />}
+          {folded ? <IconChevronDown /> : <IconUp />} Clocks
         </button>
       </header>
       <RehearsalBar />
@@ -107,13 +107,13 @@ export function RemoteApp() {
           <div className={`r-selbar${selected ? "" : " is-empty"}`} data-testid="selbar">
             <span className="r-sel ellipsis">{selected ? <>Selected: <b>{cueLabel(selected)}</b></> : <span className="muted">Tap a cue to select it</span>}</span>
             <button className="btn big" data-testid="set-next" disabled={!selected || selected.id === playhead} onClick={() => selected && void transport.setPlayhead(selected.id)}>
-              Set NEXT
+              <IconChevronRight /> Set NEXT
             </button>
             <button className="btn big" data-testid="fire-selected" disabled={!selected} onClick={() => selected && void transport.startCue(selected.id)}>
-              Fire selected
+              <IconPlay /> Fire selected
             </button>
             <button className="btn big" data-testid="edit-selected" disabled={!selected} onClick={() => selected && setEditing(selected.id)}>
-              Edit
+              <IconEdit /> Edit
             </button>
           </div>
         ) : null}

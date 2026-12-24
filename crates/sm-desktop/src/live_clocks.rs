@@ -72,7 +72,7 @@ pub fn clock_cell(ui: &mut egui::Ui, rect: Rect, cell: &ClockCell<'_>) -> Rect {
     let cap = painter.text(
         rect.min + Vec2::new(pad, 6.0),
         Align2::LEFT_TOP,
-        cell.caption.to_uppercase(),
+        cell.caption,
         FontId::proportional(12.0),
         caption_color,
     );
@@ -245,7 +245,7 @@ pub fn clock_strip(ui: &mut egui::Ui, rect: Rect, tick: &Tick) -> StripAction {
             btn.center(),
             Align2::CENTER_CENTER,
             "Reset",
-            FontId::proportional(11.0),
+            FontId::proportional(12.0),
             if hovered { text } else { theme::MUTED },
         );
         resp.widget_info(|| {

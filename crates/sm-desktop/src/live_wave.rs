@@ -191,7 +191,7 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
             band.left_bottom() + vec2(3.0, -2.0),
             Align2::LEFT_BOTTOM,
             l.label(i),
-            FontId::proportional(10.0),
+            FontId::proportional(12.0),
             theme::LOADED.gamma_multiply(0.8),
         );
     }

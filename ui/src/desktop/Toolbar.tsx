@@ -3,7 +3,7 @@ import { CUE_TYPES, type CueType } from "../api";
 import { errorCode, errorText, run, send } from "../commands";
 import { GoToBox } from "../components/Panels";
 import { Confirm } from "../components/Modal";
-import { IconCopy, IconGear, IconMore, IconPlus, IconRedo, IconSave, IconTrash, IconUndo, TypeIcon } from "../components/icons";
+import { IconCopy, IconFile, IconFolder, IconGear, IconMore, IconPlus, IconPower, IconRedo, IconSave, IconTrash, IconUndo, TypeIcon } from "../components/icons";
 import { MenuButton, type MenuItem } from "../components/Menu";
 import { deleteCues, duplicateCues } from "../editing";
 import { COARSE_POINTER, useMedia } from "../platform";
@@ -98,47 +98,47 @@ export function Toolbar(p: { onSetup: () => void; fileDialog: FileMode | null; s
         {dirty ? <span className="dirty-dot" title="Unsaved changes" data-testid="dirty" /> : null}
       </div>
       <div className="tb-i tb-i-file tb-group">
-        <button className="btn" onClick={() => void doNew(false)} data-testid="tb-new">New</button>
-        <button className="btn" onClick={() => p.setFileDialog("open-show")} data-testid="tb-open">Open…</button>
-        <button className="btn" onClick={() => void saveShow(() => p.setFileDialog("save-show"))} data-testid="tb-save" title={path ?? undefined}>
+        <button className="btn quiet" onClick={() => void doNew(false)} data-testid="tb-new"><IconFile /> New</button>
+        <button className="btn quiet" onClick={() => p.setFileDialog("open-show")} data-testid="tb-open"><IconFolder /> Open…</button>
+        <button className="btn quiet" onClick={() => void saveShow(() => p.setFileDialog("save-show"))} data-testid="tb-save" title={path ?? undefined}>
           <IconSave /> Save
         </button>
-        <button className="btn" onClick={() => p.setFileDialog("save-show")} data-testid="tb-saveas">Save as…</button>
+        <button className="btn quiet" onClick={() => p.setFileDialog("save-show")} data-testid="tb-saveas"><IconSave /> Save as…</button>
       </div>
-      <MenuButton className="tb-i tb-i-filemenu" label="File" items={fileItems} testId="tb-file-menu" heading={titleText} />
+      <MenuButton className="tb-i tb-i-filemenu quiet" label={<><IconFolder /> File</>} items={fileItems} testId="tb-file-menu" heading={titleText} />
       <div className="tb-i tb-i-history tb-group">
-        <button className="btn icon-only" disabled={!canUndo} onClick={() => void run({ cmd: "undo" })} aria-label="Undo" title="Undo (Ctrl/Cmd+Z)" data-testid="tb-undo">
+        <button className="btn quiet icon-only" disabled={!canUndo} onClick={() => void run({ cmd: "undo" })} aria-label="Undo" title="Undo (Ctrl/Cmd+Z)" data-testid="tb-undo">
           <IconUndo />
         </button>
-        <button className="btn icon-only" disabled={!canRedo} onClick={() => void run({ cmd: "redo" })} aria-label="Redo" title="Redo (Ctrl/Cmd+Shift+Z)" data-testid="tb-redo">
+        <button className="btn quiet icon-only" disabled={!canRedo} onClick={() => void run({ cmd: "redo" })} aria-label="Redo" title="Redo (Ctrl/Cmd+Shift+Z)" data-testid="tb-redo">
           <IconRedo />
         </button>
       </div>
       <div className="tb-i tb-i-edit tb-group" role="group" aria-label="Selected cues">
-        <button className="btn tb-dup" disabled={!canEdit} onClick={() => void duplicateCues(getApp().selection)} aria-label="Duplicate selected cues" title="Duplicate selected cues (Ctrl/Cmd+D)" data-testid="tb-duplicate">
+        <button className="btn quiet tb-dup" disabled={!canEdit} onClick={() => void duplicateCues(getApp().selection)} aria-label="Duplicate selected cues" title="Duplicate selected cues (Ctrl/Cmd+D)" data-testid="tb-duplicate">
           <IconCopy /> <span className="tb-text">Duplicate</span>
         </button>
-        <button className="btn danger-outline" disabled={!canEdit} onClick={() => void deleteCues(getApp().selection)} aria-label="Delete selected cues" title="Delete selected cues (Delete / Backspace)" data-testid="tb-delete">
+        <button className="btn quiet danger" disabled={!canEdit} onClick={() => void deleteCues(getApp().selection)} aria-label="Delete selected cues" title="Delete selected cues (Delete / Backspace)" data-testid="tb-delete">
           <IconTrash /> <span>Delete{selCount > 1 ? ` ${selCount}` : ""}</span>
         </button>
       </div>
       <span className="tb-i tb-i-spacer1 spacer" />
       <span className="tb-i tb-i-update"><UpdateButton /></span>
       <span className="tb-i tb-i-mode"><ModeSwitch /></span>
-      <button className="tb-i tb-i-setup btn" onClick={p.onSetup} data-testid="tb-setup">
+      <button className="tb-i tb-i-setup btn quiet" onClick={p.onSetup} data-testid="tb-setup">
         <IconGear /> Setup
       </button>
-      <button className="tb-i tb-i-quit btn" onClick={quit.ask} data-testid="tb-quit" title="Quit Show Master">
-        Quit
+      <button className="tb-i tb-i-quit btn quiet" onClick={quit.ask} data-testid="tb-quit" title="Quit Show Master">
+        <IconPower /> Quit
       </button>
-      <MenuButton className="tb-i tb-i-more icon-only" label={<IconMore size={18} />} caret={false} ariaLabel="Menu" items={fileItems} testId="tb-more" heading={titleText} />
+      <MenuButton className="tb-i tb-i-more icon-only quiet" label={<IconMore size={18} />} caret={false} ariaLabel="Menu" items={fileItems} testId="tb-more" heading={titleText} />
       <span className="tb-i tb-i-break" aria-hidden="true" />
       <div className="tb-i tb-i-add tb-group">
         <span className="tb-label"><IconPlus size={14} /> Add cue</span>
         {CUE_TYPES.map((t) => (
           <button
             key={t}
-            className="btn"
+            className="btn quiet"
             data-testid={`add-${t}`}
             title={t === "audio" ? "Add audio cue (choose file…)" : `Add ${TYPE_LABELS[t]} cue`}
             onClick={() => (t === "audio" ? p.setFileDialog("pick-audio") : void addCue(t))}
@@ -152,7 +152,7 @@ export function Toolbar(p: { onSetup: () => void; fileDialog: FileMode | null; s
       <span className="tb-i tb-i-goto"><GoToBox /></span>
       <div className="tb-i tb-i-transport tb-group tb-transport">
         <GoButton className="mini" />
-        <button className="btn tb-stop" onClick={() => void transport.stopAll()} title="Stop all" aria-label="Stop all" data-testid="tb-stop">
+        <button className="btn danger tb-stop" onClick={() => void transport.stopAll()} title="Stop all" aria-label="Stop all" data-testid="tb-stop">
           <IconStop /> <span className="tb-text">Stop</span>
         </button>
         <PanicButton className="mini" hold={coarse} />

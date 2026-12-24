@@ -45,6 +45,7 @@ pub mod rehearsal;
 mod wave;
 
 use crate::app::App;
+use crate::btn::{button, tile, Icon, Tile};
 use crate::theme;
 use crate::widgets;
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Stroke, Vec2};
@@ -113,7 +114,7 @@ fn card(ui: &egui::Ui, rect: Rect, hc: bool) {
     let v = ui.visuals();
     ui.painter().rect(
         rect,
-        8.0,
+        crate::ui_kit::r::M,
         if hc { Color32::BLACK } else { v.faint_bg_color },
         if hc {
             Stroke::new(1.5, Color32::from_gray(200))
@@ -176,6 +177,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             egui::Stroke::new(2.0, theme::REHEARSAL),
             egui::StrokeKind::Inside,
         );
+        // Inside the frame, not on it.
+        r.min.x += 6.0;
+        r.max -= Vec2::splat(6.0);
     }
 
     if app.screen.narrow() {
@@ -313,10 +317,7 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         if lists.len() > 1 {
             for l in &lists {
                 let on = Some(l.id) == list;
-                if ui
-                    .selectable_label(on, RichText::new(&l.name).size(15.0).strong())
-                    .clicked()
-                {
+                if crate::edit::tab(ui, on, &l.name, &l.name).clicked() {
                     chosen = Some(l.id);
                 }
             }
@@ -444,18 +445,25 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         // Green frame: the cue standing by.
         ui.painter().rect_stroke(
             rect,
-            8.0,
+            crate::ui_kit::r::M,
             Stroke::new(if hc { 3.0 } else { 2.0 }, theme::NEXT),
             egui::StrokeKind::Inside,
         );
     }
-    let inner = rect.shrink(14.0);
+    // Low (narrow windows): no line of its own for the tags, or the last line is cut off.
+    let low = rect.height() < 170.0;
+    let inner = rect.shrink2(if low {
+        Vec2::new(12.0, 8.0)
+    } else {
+        Vec2::splat(14.0)
+    });
     let mut ui = child(ui, inner, "live_next_panel");
     let ui = &mut ui;
     ui.spacing_mut().item_spacing.y = 6.0;
     // Only labels here: no need for touch-sized rows.
     ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.min(26.0);
-    ui.horizontal(|ui| {
+    let broken = error.is_some();
+    let tags = |ui: &mut egui::Ui| {
         ui.label(
             RichText::new(" NEXT ")
                 .strong()
@@ -473,7 +481,7 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
                 );
             }
         }
-        if error.is_some() {
+        if broken {
             ui.label(
                 RichText::new(" BROKEN ")
                     .size(13.0)
@@ -481,7 +489,10 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
                     .background_color(theme::ERROR),
             );
         }
-    });
+    };
+    if !low || cue.is_none() {
+        ui.horizontal(tags);
+    }
     let Some(cue) = cue else {
         ui.add_space(10.0);
         ui.label(RichText::new("Nothing standing by").size(26.0).color(muted));
@@ -534,18 +545,25 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     painter.galley(Pos2::new(block.left() + num_w, y), name_g, text);
 
     let target = cues::cue_target(cue, &s.show);
-    ui.add(
-        egui::Label::new(
-            RichText::new(if target.is_empty() {
-                cues::type_label(cue).to_string()
-            } else {
-                format!("{}  ·  {target}", cues::type_label(cue))
-            })
-            .size(15.0)
-            .color(muted),
-        )
-        .truncate(),
-    );
+    let about = if target.is_empty() {
+        cues::type_label(cue).to_string()
+    } else {
+        format!("{}  ·  {target}", cues::type_label(cue))
+    };
+    if low {
+        ui.horizontal(|ui| {
+            tags(ui);
+            let line = match error {
+                Some(e) => RichText::new(e).color(theme::ERROR),
+                None => RichText::new(about).color(muted),
+            };
+            let tip = line.text().to_string();
+            ui.add(egui::Label::new(line.size(15.0)).truncate())
+                .on_hover_text(tip);
+        });
+        return;
+    }
+    ui.add(egui::Label::new(RichText::new(about).size(15.0).color(muted)).truncate());
     if let Some(e) = error {
         ui.add(egui::Label::new(RichText::new(e).size(15.0).color(theme::ERROR)).wrap());
     }
@@ -646,17 +664,39 @@ fn next_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     }
 }
 
-/// A transport button with a consistent look; `fill` highlights a state.
-fn tbutton(ui: &mut egui::Ui, size: Vec2, label: &str, hint: &str, fill: Option<Color32>) -> bool {
-    let mut text = RichText::new(label)
-        .strong()
-        .size(if size.y < 44.0 { 16.0 } else { 18.0 });
-    let mut b = egui::Button::new(text.clone());
-    if let Some(f) = fill {
-        text = text.color(Color32::BLACK);
-        b = egui::Button::new(text).fill(f);
+/// Pause (or Resume, all amber while paused).
+fn pause_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
+    let (icon, label, hint, kind) = if app.client.state.paused_all {
+        (Icon::Play, "Resume", "Resume all paused cues", Tile::Paused)
+    } else {
+        (Icon::Pause, "Pause", "Pause all running cues", Tile::Normal)
+    };
+    if tile(ui, size, icon, label, hint, kind) {
+        app.toggle_pause();
     }
-    ui.add_sized(size, b).on_hover_text(hint).clicked()
+}
+
+fn stop_button(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
+    let hint = "Stop all cues (with the stop fade)";
+    if tile(ui, size, Icon::Stop, "Stop all", hint, Tile::Stop) {
+        app.stop_all();
+    }
+}
+
+/// Prev, Next, Reset. The playhead moves up and down the list, so the symbols do too.
+fn playhead_buttons(app: &mut App, ui: &mut egui::Ui, size: Vec2) {
+    let hint = "Move the playhead up (does not fire)";
+    if tile(ui, size, Icon::Up, "Prev", hint, Tile::Normal) {
+        app.step_playhead(false);
+    }
+    let hint = "Move the playhead down (does not fire)";
+    if tile(ui, size, Icon::Down, "Next", hint, Tile::Normal) {
+        app.step_playhead(true);
+    }
+    let hint = "Stop all, playhead to the top, clear loads and reset the show clock (asks first)";
+    if tile(ui, size, Icon::Refresh, "Reset", hint, Tile::Normal) {
+        app.live.confirm_reset = true;
+    }
 }
 
 fn transport_zone(
@@ -672,76 +712,14 @@ fn transport_zone(
     ui.spacing_mut().item_spacing = Vec2::splat(GAP);
     let w = ui.available_width();
 
-    // GO.
-    let has_next = app
-        .current_list()
-        .and_then(|l| app.client.state.playhead(l))
-        .is_some();
     widgets::go_button(app, ui, Vec2::new(w, go_h));
-    if !has_next && app.go_release().is_none() {
-        let r = ui.min_rect();
-        ui.painter().text(
-            Pos2::new(r.center().x, r.top() + go_h - 10.0),
-            Align2::CENTER_BOTTOM,
-            "no cue standing by",
-            FontId::proportional(14.0),
-            Color32::from_white_alpha(210),
-        );
-    }
-
-    // Pause / Stop all.
-    let paused = app.client.state.paused_all;
     ui.horizontal(|ui| {
         let half = Vec2::new((w - GAP) / 2.0, btn_h);
-        let (label, hint) = if paused {
-            ("Resume", "Resume all paused cues")
-        } else {
-            ("Pause", "Pause all running cues")
-        };
-        if tbutton(ui, half, label, hint, paused.then_some(theme::PAUSED)) {
-            app.toggle_pause();
-        }
-        if tbutton(
-            ui,
-            half,
-            "Stop all",
-            "Stop all cues (with the stop fade)",
-            None,
-        ) {
-            app.stop_all();
-        }
+        pause_button(app, ui, half);
+        stop_button(app, ui, half);
     });
-
-    // Playhead + reset.
     ui.horizontal(|ui| {
-        let third = Vec2::new((w - GAP * 2.0) / 3.0, btn_h);
-        if tbutton(
-            ui,
-            third,
-            "Prev",
-            "Move the playhead up (does not fire)",
-            None,
-        ) {
-            app.step_playhead(false);
-        }
-        if tbutton(
-            ui,
-            third,
-            "Next",
-            "Move the playhead down (does not fire)",
-            None,
-        ) {
-            app.step_playhead(true);
-        }
-        if tbutton(
-            ui,
-            third,
-            "Reset",
-            "Stop all, playhead to the top, clear loads and reset the show clock (asks first)",
-            None,
-        ) {
-            app.live.confirm_reset = true;
-        }
+        playhead_buttons(app, ui, Vec2::new((w - GAP * 2.0) / 3.0, btn_h));
     });
 
     // PANIC, visually separated.
@@ -782,13 +760,12 @@ fn reset_confirm(app: &mut App, ui: &mut egui::Ui) {
         ui.label("Stops all cues, moves the playhead to the top, clears loads and errors and resets the show clock.");
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
+            if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                 close = true;
             }
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Reset show").strong().color(Color32::WHITE))
-                        .fill(theme::PANIC),
+                    button(Icon::Refresh, "Reset show").danger(),
                 )
                 .clicked()
             {
@@ -854,7 +831,7 @@ fn mix_panel(app: &mut App, ui: &mut egui::Ui, mix: Rect, hc: bool) {
             meter_rect.right_top(),
             Align2::RIGHT_TOP,
             format!("Master {db:+.1} dB"),
-            FontId::proportional(11.0),
+            FontId::proportional(12.0),
             theme::WARN,
         );
     }
@@ -879,7 +856,7 @@ fn notes_panel(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     ui.horizontal(|ui| {
         caption(ui, "Show notes", hc);
         if live.notes_dirty_at.is_some() {
-            ui.label(RichText::new("editing…").size(11.0).color(theme::MUTED));
+            ui.label(RichText::new("editing…").size(12.0).color(theme::MUTED));
         }
     });
     let h = ui.available_height();
@@ -1051,19 +1028,6 @@ fn stacked(app: &mut App, ui: &mut egui::Ui, r: Rect, hc: bool) {
     {
         let mut c = child(ui, go, "live_go_stacked");
         widgets::go_button(app, &mut c, go.size());
-        let has_next = app
-            .current_list()
-            .and_then(|l| app.client.state.playhead(l))
-            .is_some();
-        if !has_next && app.go_release().is_none() {
-            c.painter().text(
-                Pos2::new(go.center().x, go.bottom() - 8.0),
-                Align2::CENTER_BOTTOM,
-                "no cue standing by",
-                FontId::proportional(13.0),
-                Color32::from_white_alpha(210),
-            );
-        }
     }
 
     // Transport row; PANIC is wider and at the far right.
@@ -1073,46 +1037,10 @@ fn stacked(app: &mut App, ui: &mut egui::Ui, r: Rect, hc: bool) {
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         let unit = (transport.width() - GAP * 5.0) / 6.6;
         let b = Vec2::new(unit, row_h);
-        let paused = app.client.state.paused_all;
         ui.horizontal(|ui| {
-            let (label, hint) = if paused {
-                ("Resume", "Resume all paused cues")
-            } else {
-                ("Pause", "Pause all running cues")
-            };
-            if tbutton(ui, b, label, hint, paused.then_some(theme::PAUSED)) {
-                app.toggle_pause();
-            }
-            if tbutton(
-                ui,
-                b,
-                "Stop all",
-                "Stop all cues (with the stop fade)",
-                None,
-            ) {
-                app.stop_all();
-            }
-            if tbutton(ui, b, "Prev", "Move the playhead up (does not fire)", None) {
-                app.step_playhead(false);
-            }
-            if tbutton(
-                ui,
-                b,
-                "Next",
-                "Move the playhead down (does not fire)",
-                None,
-            ) {
-                app.step_playhead(true);
-            }
-            if tbutton(
-                ui,
-                b,
-                "Reset",
-                "Stop all, playhead to the top, clear loads and reset the show clock (asks first)",
-                None,
-            ) {
-                app.live.confirm_reset = true;
-            }
+            pause_button(app, ui, b);
+            stop_button(app, ui, b);
+            playhead_buttons(app, ui, b);
             let rest = ui.available_width();
             widgets::panic_button(app, ui, Vec2::new(rest, row_h));
         });
@@ -1140,17 +1068,18 @@ fn tools_strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, strip_h: f32, hc: b
         let mut c = child(ui, strip, "live_tools_tabs");
         c.horizontal(|ui| {
             ui.set_height(strip_h);
-            for (tab, label) in [
-                (ToolsTab::Meters, "Meters"),
-                (ToolsTab::Notes, "Notes"),
-                (ToolsTab::Log, "Log"),
+            for (tab, icon, label) in [
+                (ToolsTab::Meters, Icon::Sound, "Meters"),
+                (ToolsTab::Notes, Icon::Text, "Notes"),
+                (ToolsTab::Log, Icon::List, "Log"),
             ] {
                 let on = app.live.tools_tab == Some(tab);
                 let resp = ui
                     .add(
-                        egui::Button::new(RichText::new(label).strong())
+                        button(icon, label)
                             .selected(on)
-                            .min_size(Vec2::new(84.0, strip_h - 4.0)),
+                            .height(strip_h - 4.0)
+                            .min_width(100.0),
                     )
                     .on_hover_text(if on {
                         "Tap again to fold"

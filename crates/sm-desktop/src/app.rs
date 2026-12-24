@@ -2,6 +2,7 @@
 //! hotkeys, dialogs and toasts. The two main views live in `edit.rs` and
 //! `live.rs`, the setup window in `setup.rs`.
 
+use crate::btn::{button, icon_only, Icon};
 use crate::client::Client;
 use crate::model::{Issue, Mode, Severity};
 use crate::theme;
@@ -1338,7 +1339,7 @@ impl App {
         let Some(l) = self.client.state.remote.link.clone() else {
             return;
         };
-        let (text, color, button): (String, Color32, Option<(&str, Value)>) = match l.role.as_str() {
+        let (text, color, action): (String, Color32, Option<(&str, Value)>) = match l.role.as_str() {
             "backup" if l.taken_over => (
                 "BACKUP HAS TAKEN OVER - this computer runs the show on its own, all outputs active".into(),
                 theme::ERROR,
@@ -1373,10 +1374,15 @@ impl App {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(text).strong().color(Color32::WHITE));
-                    if let Some((label, cmd)) = button {
+                    ui.label(RichText::new(text).strong().color(crate::ui_kit::c::INK));
+                    if let Some((label, cmd)) = action {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(RichText::new(label).strong()).clicked() {
+                            let icon = if label.starts_with("Take") {
+                                Icon::Flag
+                            } else {
+                                Icon::Link
+                            };
+                            if ui.add(button(icon, label)).clicked() {
                                 self.cmd(cmd);
                             }
                         });
@@ -1543,17 +1549,6 @@ impl App {
         }
     }
 
-    /// Width of a button with `text` (for fitting toolbars).
-    pub fn button_width(ui: &egui::Ui, text: &str) -> f32 {
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let w = ui
-            .painter()
-            .layout_no_wrap(text.to_string(), font, Color32::WHITE)
-            .size()
-            .x;
-        w + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
-    }
-
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         let live = self.is_live();
         let screen = self.screen;
@@ -1584,13 +1579,13 @@ impl App {
             if self.kiosk_locked() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button("Unlock")
+                        .add(button(Icon::Unlock, "Unlock").quiet())
                         .on_hover_text("Kiosk mode: unlock editing, Setup and Quit")
                         .clicked()
                     {
                         self.modal = Some(Modal::Unlock(String::new(), false));
                     }
-                    ui.label(RichText::new("KIOSK").small().color(theme::MUTED));
+                    ui.label(RichText::new("Kiosk").small().color(theme::MUTED));
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(
                             egui::Label::new(
@@ -1604,17 +1599,26 @@ impl App {
                 });
                 return;
             }
+            // Touch controls in a narrow window: only symbols, or the bar does not fit.
+            let tight = screen.touch && screen.narrow();
+            let bar = |icon, word: &str| {
+                if tight {
+                    icon_only(icon, word).quiet()
+                } else {
+                    button(icon, word).quiet()
+                }
+            };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.prefs.kiosk
                     && ui
-                        .button("Lock")
+                        .add(button(Icon::Lock, "Lock").quiet())
                         .on_hover_text("Back to kiosk mode")
                         .clicked()
                 {
                     self.kiosk_unlocked = false;
                 }
                 if ui
-                    .button("Quit")
+                    .add(bar(Icon::Power, "Quit"))
                     .on_hover_text(
                         "Quit Show Master: stops the show and the tablet remote. \
                          Closing the window only hides it.",
@@ -1623,7 +1627,7 @@ impl App {
                 {
                     self.request_quit(ui.ctx());
                 }
-                if !live && ui.button("Setup").clicked() {
+                if !live && ui.add(bar(Icon::Settings, "Setup")).clicked() {
                     self.setup.open = true;
                 }
                 self.mode_switch(ui);
@@ -1656,12 +1660,11 @@ impl App {
                     let tools: f32 = if live {
                         0.0
                     } else if fold {
-                        Self::button_width(ui, "Menu") + 12.0
+                        crate::btn::width(ui, "Menu") + 12.0
                     } else {
-                        ["File", "Save", "Undo", "Redo"]
-                            .iter()
-                            .map(|t| Self::button_width(ui, t))
-                            .sum::<f32>()
+                        crate::btn::width(ui, "File")
+                            + crate::btn::width(ui, "Save")
+                            + 2.0 * (30.0 + ui.spacing().item_spacing.x)
                             + 12.0
                     };
                     let title_w = (ui.available_width() - tools).max(40.0);
@@ -1696,7 +1699,7 @@ impl App {
                     let (can_undo, can_redo) =
                         (self.client.state.can_undo, self.client.state.can_redo);
                     if fold {
-                        ui.menu_button("Menu", |ui| {
+                        crate::btn::menu(ui, button(Icon::List, "Menu"), |ui| {
                             if ui.button("Save").clicked() {
                                 self.save(None);
                             }
@@ -1715,24 +1718,23 @@ impl App {
                             ui.separator();
                             self.file_menu_items(ui);
                         })
-                        .response
                         .on_hover_text("File, save, undo and redo");
                         return;
                     }
-                    ui.menu_button("File", |ui| self.file_menu_items(ui));
-                    if ui.button("Save").clicked() {
+                    crate::btn::menu(ui, button(Icon::Folder, "File").quiet(), |ui| {
+                        self.file_menu_items(ui)
+                    });
+                    if ui.add(button(Icon::Save, "Save").quiet()).clicked() {
                         self.save(None);
                     }
                     if ui
-                        .add_enabled(can_undo, egui::Button::new("Undo"))
-                        .on_hover_text("Undo")
+                        .add_enabled(can_undo, icon_only(Icon::Undo, "Undo").quiet())
                         .clicked()
                     {
                         self.cmd(json!({ "cmd": "undo" }));
                     }
                     if ui
-                        .add_enabled(can_redo, egui::Button::new("Redo"))
-                        .on_hover_text("Redo")
+                        .add_enabled(can_redo, icon_only(Icon::Redo, "Redo").quiet())
                         .clicked()
                     {
                         self.cmd(json!({ "cmd": "redo" }));
@@ -1744,13 +1746,16 @@ impl App {
 
     fn mode_switch(&mut self, ui: &mut egui::Ui) {
         let mode = self.mode();
+        // Off: a quiet word. On: the mode's colour.
         let pill = |text: &str, on: bool, color: Color32, ink: Color32| {
-            let t = RichText::new(text).strong();
+            let t = RichText::new(text);
             if on {
                 egui::Button::new(t.color(ink)).fill(color)
             } else {
-                egui::Button::new(t)
+                egui::Button::new(t.color(theme::MUTED)).fill(crate::ui_kit::c::BG0)
             }
+            .corner_radius(crate::ui_kit::r::M)
+            .min_size(egui::vec2(0.0, 30.0))
         };
         // Right-to-left layout: LIVE is added first.
         if ui
@@ -1785,7 +1790,7 @@ impl App {
             .add(pill(
                 "EDIT",
                 mode == Mode::Edit,
-                theme::EDIT,
+                theme::ACCENT_BG,
                 Color32::WHITE,
             ))
             .clicked()
@@ -1806,8 +1811,7 @@ impl App {
             "restarting" => "Restarting…".into(),
             _ => return,
         };
-        let b = egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-            .fill(Color32::from_rgb(21, 128, 61));
+        let b = button(Icon::Import, label);
         if ui
             .add(b)
             .on_hover_text("A new version of Show Master is available")
@@ -1942,7 +1946,7 @@ impl App {
             let mut shown = vec![true; items.len()];
             let mut error_w = None;
             if total > avail {
-                let details_w = Self::button_width(ui, "Details") + 4.0;
+                let details_w = crate::btn::width(ui, "Details") + 4.0;
                 let mut budget = avail - details_w;
                 // The audio problem stays, shortened to at most 40 % of the bar.
                 if items.first().is_some_and(|i| i.2 == 0) {
@@ -1991,20 +1995,23 @@ impl App {
             }
             if shown.iter().any(|s| !s) || error_w.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.menu_button(small("Details"), |ui| {
-                        ui.set_max_width(self.screen.dialog_width(420.0));
-                        for (text, color, _, hint) in &items {
-                            let mut rt = RichText::new(text);
-                            if let Some(c) = color {
-                                rt = rt.color(*c);
+                    crate::btn::menu(
+                        ui,
+                        button(Icon::More, "Details").quiet().height(22.0),
+                        |ui| {
+                            ui.set_max_width(self.screen.dialog_width(420.0));
+                            for (text, color, _, hint) in &items {
+                                let mut rt = RichText::new(text);
+                                if let Some(c) = color {
+                                    rt = rt.color(*c);
+                                }
+                                ui.add(egui::Label::new(rt).wrap());
+                                if let Some(h) = hint {
+                                    ui.label(RichText::new(*h).small().color(theme::MUTED));
+                                }
                             }
-                            ui.add(egui::Label::new(rt).wrap());
-                            if let Some(h) = hint {
-                                ui.label(RichText::new(*h).small().color(theme::MUTED));
-                            }
-                        }
-                    })
-                    .response
+                        },
+                    )
                     .on_hover_text("All audio, MIDI and network status");
                 });
             }
@@ -2021,20 +2028,31 @@ impl App {
             .order(egui::Order::Tooltip)
             .show(ctx, |ui| {
                 for t in &self.toasts {
-                    let (fill, stroke) = if t.error {
-                        (theme::ERROR_BG, theme::ERROR)
-                    } else {
-                        (Color32::from_rgb(30, 41, 59), theme::RUNNING)
-                    };
-                    egui::Frame::new()
-                        .fill(fill)
-                        .stroke(egui::Stroke::new(1.0, stroke))
-                        .corner_radius(6.0)
-                        .inner_margin(10.0)
+                    use crate::ui_kit::{c, r, row_edge, status_mark, Status};
+                    let color = if t.error { theme::ERROR } else { theme::NEXT };
+                    let resp = egui::Frame::new()
+                        .fill(if t.error { theme::ERROR_BG } else { c::BG2 })
+                        .stroke(egui::Stroke::new(1.0, c::LINE_STRONG))
+                        .corner_radius(r::M)
+                        .inner_margin(egui::Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.set_max_width(max_w);
-                            ui.label(RichText::new(&t.text).color(Color32::WHITE));
-                        });
+                            ui.horizontal_top(|ui| {
+                                if t.error {
+                                    let (m, _) = ui.allocate_exact_size(
+                                        egui::Vec2::splat(16.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    status_mark(ui.painter(), m, Status::Error);
+                                }
+                                ui.add(
+                                    egui::Label::new(RichText::new(&t.text).color(Color32::WHITE))
+                                        .wrap(),
+                                );
+                            });
+                        })
+                        .response;
+                    row_edge(ui.painter(), resp.rect, color);
                     ui.add_space(6.0);
                 }
             });
@@ -2081,10 +2099,10 @@ impl App {
                     });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Back to Edit").clicked() {
+                        if ui.add(button(Icon::Edit, "Back to Edit")).clicked() {
                             keep = false;
                         }
-                        if ui.add(egui::Button::new(RichText::new("Go live anyway").strong().color(Color32::WHITE)).fill(theme::LIVE)).clicked() {
+                        if ui.add(button(Icon::Play, "Go live anyway").danger()).clicked() {
                             self.cmd(json!({ "cmd": "set_mode", "mode": "live" }));
                             keep = false;
                         }
@@ -2099,10 +2117,10 @@ impl App {
                     ui.heading("Cues are running");
                     ui.label(format!("{text} anyway? The cues keep playing."));
                     ui.horizontal(|ui| {
-                        if ui.button("Stay live").clicked() {
+                        if ui.add(button(Icon::Lock, "Stay live")).clicked() {
                             keep = false;
                         }
-                        if ui.button(text).clicked() {
+                        if ui.add(button(Icon::Edit, text)).clicked() {
                             self.cmd(json!({ "cmd": "set_mode", "mode": name, "force": true }));
                             keep = false;
                         }
@@ -2112,11 +2130,11 @@ impl App {
                     ui.heading("Unsaved changes");
                     ui.label("The show has changes that are not saved.");
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                             self.start.creating = None;
                         }
-                        if ui.button("Don't save").clicked() {
+                        if ui.add(button(Icon::Trash, "Don't save").danger()).clicked() {
                             keep = false;
                             match action {
                                 Pending::Close => self.close_now(ui.ctx()),
@@ -2124,7 +2142,7 @@ impl App {
                                 Pending::Open(p) => self.file_action(Pending::Open(p.clone()), true),
                             }
                         }
-                        if ui.add(egui::Button::new(RichText::new("Save").strong()).fill(theme::EDIT)).clicked() {
+                        if ui.add(button(Icon::Save, "Save").primary()).clicked() {
                             keep = false;
                             let ctx2 = ui.ctx().clone();
                             let then: Reply = match action {
@@ -2143,11 +2161,11 @@ impl App {
                     ui.heading("Recover unsaved changes?");
                     ui.label("Show Master was not closed normally. An automatic backup with newer changes than the saved show exists.");
                     ui.horizontal(|ui| {
-                        if ui.button("Discard backup").clicked() {
+                        if ui.add(button(Icon::Trash, "Discard backup").danger()).clicked() {
                             self.cmd(json!({ "cmd": "recover", "accept": false }));
                             keep = false;
                         }
-                        if ui.add(egui::Button::new(RichText::new("Recover").strong()).fill(theme::EDIT)).clicked() {
+                        if ui.add(button(Icon::Undo, "Recover").primary()).clicked() {
                             self.cmd(json!({ "cmd": "recover", "accept": true }));
                             keep = false;
                         }
@@ -2174,12 +2192,12 @@ impl App {
                     }
                     ui.label(RichText::new("Show Master restarts after the update. Save the show and stop all cues first.").small().color(theme::MUTED));
                     ui.horizontal(|ui| {
-                        if ui.button("Later").clicked() {
+                        if ui.add(button(Icon::Clock, "Later").quiet()).clicked() {
                             keep = false;
                         }
                         ui.hyperlink_to("Download page", &u.download_page);
                         let busy = matches!(u.state.as_str(), "downloading" | "installing" | "restarting");
-                        if u.automatic == Some(true) && ui.add_enabled(!busy, egui::Button::new(RichText::new("Update and restart").strong()).fill(Color32::from_rgb(21, 128, 61))).clicked() {
+                        if u.automatic == Some(true) && ui.add_enabled(!busy, button(Icon::Import, "Update and restart").primary()).clicked() {
                             self.cmd_then(json!({ "cmd": "install_update" }), |app, r| {
                                 if let Err(e) = r {
                                     app.toast_error(match e.as_str() {
@@ -2197,10 +2215,10 @@ impl App {
                     let running = !self.client.tick.active.is_empty();
                     ui.label(if running { "Cues are playing. Quitting stops all audio immediately." } else { "Show Master is in Live mode." });
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                         }
-                        if ui.add(egui::Button::new(RichText::new("Quit").strong().color(Color32::WHITE)).fill(theme::PANIC)).clicked() {
+                        if ui.add(button(Icon::Power, "Quit").danger()).clicked() {
                             keep = false;
                             if self.client.state.dirty {
                                 next = Some(Modal::Unsaved(Pending::Close));
@@ -2225,14 +2243,14 @@ impl App {
                     });
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                         }
-                        if ui.button("Quit Show Master").clicked() {
+                        if ui.add(button(Icon::Power, "Quit Show Master").danger()).clicked() {
                             keep = false;
                             self.request_quit(ui.ctx());
                         }
-                        if ui.add(egui::Button::new(RichText::new("Keep running").strong())).clicked() {
+                        if ui.add(button(Icon::Check, "Keep running").primary()).clicked() {
                             keep = false;
                             self.prefs.set_background_hint_seen();
                             self.hide_window(ui.ctx());
@@ -2266,11 +2284,11 @@ impl App {
                         }
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                             next = None;
                         }
-                        if ui.button("Unlock").clicked() || enter {
+                        if ui.add(button(Icon::Unlock, "Unlock").primary()).clicked() || enter {
                             if !has_pin || text == self.prefs.kiosk_pin {
                                 keep = false;
                                 next = None;
@@ -2295,10 +2313,10 @@ impl App {
                     }
                     let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                         }
-                        if ui.add_enabled(!text.trim().is_empty(), egui::Button::new("Save")).clicked() || (enter && !text.trim().is_empty()) {
+                        if ui.add_enabled(!text.trim().is_empty(), button(Icon::Save, "Save").primary()).clicked() || (enter && !text.trim().is_empty()) {
                             keep = false;
                             next = None;
                             let dir = self.client.state.show_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
@@ -2328,16 +2346,16 @@ impl App {
                     ui.label(RichText::new("Copy keeps the originals where they are. Move removes them from their old place.").small().color(theme::MUTED));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                             keep = false;
                             self.save_then = None;
                         }
-                        if ui.button("Move files").clicked() {
+                        if ui.add(button(Icon::Move, "Move files")).clicked() {
                             keep = false;
                             let then = self.save_then.take();
                             self.save_into_folder(path.clone(), Some("move"), then);
                         }
-                        if ui.add(egui::Button::new(RichText::new("Copy files").strong()).fill(theme::EDIT)).clicked() {
+                        if ui.add(button(Icon::Duplicate, "Copy files").primary()).clicked() {
                             keep = false;
                             let then = self.save_then.take();
                             self.save_into_folder(path.clone(), Some("copy"), then);
@@ -2347,7 +2365,7 @@ impl App {
                 Modal::Message { title, text } => {
                     ui.heading(title);
                     ui.label(text);
-                    if ui.button("OK").clicked() {
+                    if ui.add(button(Icon::Check, "OK").primary()).clicked() {
                         keep = false;
                     }
                 }

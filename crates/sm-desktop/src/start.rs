@@ -4,6 +4,7 @@
 //! start screen, in Show Master's green.
 
 use super::{App, Modal, Pending, View};
+use crate::btn::{button, Icon};
 use crate::setup::Page as SetupPage;
 use egui::{
     pos2, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
@@ -72,7 +73,9 @@ const TEXT: Color32 = Color32::from_rgb(232, 235, 239);
 const MUTED: Color32 = Color32::from_rgb(140, 146, 160);
 const DANGER: Color32 = Color32::from_rgb(239, 68, 68);
 /// A card on the start screen: dark glass, a stroke that lights up on hover.
-const GLASS: Color32 = Color32::from_rgba_premultiplied(16, 18, 22, 228);
+const GLASS: Color32 = Color32::from_rgb(18, 21, 25);
+/// Corners, as everywhere in the suite.
+const R: u8 = crate::ui_kit::r::M;
 /// Ink on the green buttons.
 const ON_GREEN: Color32 = Color32::from_rgb(6, 24, 12);
 
@@ -263,7 +266,7 @@ impl App {
                 "Version {}  ·  Audio, MIDI, OSC, Timecode  ·  Tablet remote",
                 env!("CARGO_PKG_VERSION")
             ))
-            .size(12.5)
+            .size(13.0)
             .color(MUTED),
         );
         ui.add_space((inner.height() * 0.06).clamp(16.0, 48.0));
@@ -296,7 +299,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::New,
+                Icon::Plus,
                 "New show",
                 "A show folder for cues and audio, then set up the interface, outputs, timecode and remote.",
                 true,
@@ -313,7 +316,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::Open,
+                Icon::Folder,
                 "Open show",
                 "A .smshow file from this computer, a USB stick or a shared folder.",
                 false,
@@ -325,7 +328,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::Package,
+                Icon::Import,
                 "Open show package",
                 "A .smpack from another computer: the show and all its audio in one file.",
                 false,
@@ -353,7 +356,7 @@ impl App {
         Frame::new()
             .fill(GLASS)
             .stroke(Stroke::new(1.0, LINE))
-            .corner_radius(CornerRadius::same(12))
+            .corner_radius(CornerRadius::same(R))
             .inner_margin(Margin::same(6))
             .show(ui, |ui| {
                 ui.set_width(width - 12.0);
@@ -403,7 +406,7 @@ impl App {
                     ui.label(RichText::new("Location").color(MUTED));
                     ui.horizontal(|ui| {
                         path_field(ui, &st.location, "No place chosen");
-                        if ui.button("Choose…").clicked() {
+                        if ui.add(button(Icon::Folder, "Choose…")).clicked() {
                             let mut d = rfd::FileDialog::new();
                             if st.location.is_dir() {
                                 d = d.set_directory(&st.location);
@@ -419,7 +422,7 @@ impl App {
             if !clean_name(&st.name).is_empty() && !st.location.as_os_str().is_empty() {
                 ui.label(
                     RichText::new(format!("Creates  {}", st.show_file().display()))
-                        .size(12.5)
+                        .size(13.0)
                         .color(MUTED),
                 );
             }
@@ -432,11 +435,7 @@ impl App {
             let mut go = false;
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::Button::new(RichText::new("Cancel").size(15.0))
-                            .corner_radius(8)
-                            .min_size(Vec2::new(110.0, 38.0)),
-                    )
+                    .add(button(Icon::Close, "Cancel").quiet().height(38.0))
                     .clicked()
                 {
                     st.form = false;
@@ -447,15 +446,9 @@ impl App {
                 go = ui
                     .add_enabled(
                         problem.is_none() && !busy,
-                        egui::Button::new(
-                            RichText::new("Create and set up")
-                                .size(15.0)
-                                .strong()
-                                .color(ON_GREEN),
-                        )
-                        .fill(GREEN)
-                        .corner_radius(8)
-                        .min_size(Vec2::new(200.0, 38.0)),
+                        button(Icon::Check, "Create and set up")
+                            .primary()
+                            .height(38.0),
                     )
                     .clicked();
                 if busy {
@@ -491,9 +484,9 @@ impl App {
         );
         let ui = &mut child;
         Frame::new()
-            .fill(Color32::from_rgba_premultiplied(18, 20, 24, 246))
+            .fill(GLASS)
             .stroke(Stroke::new(1.0, LINE))
-            .corner_radius(CornerRadius::same(16))
+            .corner_radius(CornerRadius::same(R))
             .inner_margin(Margin::symmetric(30, 24))
             .show(ui, |ui| {
                 ui.set_min_size(card.size() - Vec2::new(60.0, 48.0));
@@ -658,21 +651,7 @@ impl App {
     }
 
     fn wizard_footer(&mut self, ui: &mut egui::Ui, step: Step) {
-        let big = |text: &str, primary: bool| {
-            let b = egui::Button::new(
-                RichText::new(text.to_string())
-                    .size(15.0)
-                    .strong()
-                    .color(if primary { ON_GREEN } else { TEXT }),
-            )
-            .corner_radius(8)
-            .min_size(Vec2::new(130.0, 38.0));
-            if primary {
-                b.fill(GREEN)
-            } else {
-                b
-            }
-        };
+        let big = |icon: Icon, text: &str| button(icon, text).height(38.0).min_width(130.0);
         let w = ui.available_width();
         ui.allocate_ui_with_layout(
             Vec2::new(w, 38.0),
@@ -680,10 +659,7 @@ impl App {
             |ui| {
                 if step != Step::Ready
                     && ui
-                        .add(
-                            egui::Button::new(RichText::new("Skip setup").color(MUTED))
-                                .frame(false),
-                        )
+                        .add(button(Icon::Close, "Skip setup").quiet().height(38.0))
                         .on_hover_text("Open the show now; set it up later under Setup")
                         .clicked()
                 {
@@ -692,18 +668,18 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     match step.next() {
                         Some(n) => {
-                            if ui.add(big("Next", true)).clicked() {
+                            if ui.add(big(Icon::Right, "Next").primary()).clicked() {
                                 self.page = Page::Wizard(n);
                             }
                         }
                         None => {
-                            if ui.add(big("Open show", true)).clicked() {
+                            if ui.add(big(Icon::Check, "Open show").primary()).clicked() {
                                 self.finish_wizard();
                             }
                         }
                     }
                     if let Some(b) = step.back() {
-                        if ui.add(big("Back", false)).clicked() {
+                        if ui.add(big(Icon::Left, "Back").quiet()).clicked() {
                             self.page = Page::Wizard(b);
                         }
                     }
@@ -714,13 +690,6 @@ impl App {
 }
 
 // ---------------------------------------------------------------- widgets
-
-#[derive(Clone, Copy)]
-enum Icon {
-    New,
-    Open,
-    Package,
-}
 
 fn action_card(
     ui: &mut egui::Ui,
@@ -744,27 +713,32 @@ fn action_card(
     };
     p.rect(
         rect,
-        CornerRadius::same(14),
-        if hot {
-            Color32::from_rgba_premultiplied(26, 29, 34, 236)
+        CornerRadius::same(R),
+        if primary {
+            Color32::from_rgb(20, 44, 29)
         } else {
             GLASS
         },
-        Stroke::new(if primary { 1.5 } else { 1.0 }, stroke),
+        Stroke::new(if primary || hot { 1.5 } else { 1.0 }, stroke),
         egui::StrokeKind::Inside,
     );
-    let tile = Rect::from_min_size(rect.min + Vec2::new(20.0, 20.0), Vec2::splat(40.0));
+    // The symbol block of the buttons, in the corner of the card.
+    let block = Rect::from_min_size(rect.min, Vec2::splat(56.0));
+    let (fill, ink) = if primary {
+        (GREEN, ON_GREEN)
+    } else {
+        (Color32::from_rgb(37, 70, 52), GREEN)
+    };
     p.rect_filled(
-        tile,
-        CornerRadius::same(10),
-        if primary {
-            GREEN
-        } else {
-            Color32::from_rgb(40, 45, 54)
+        block,
+        CornerRadius {
+            nw: R,
+            se: R,
+            ..CornerRadius::ZERO
         },
+        fill,
     );
-    let ink = if primary { ON_GREEN } else { TEXT };
-    draw_icon(p, tile.shrink(11.0), icon, ink);
+    crate::ui_buttons::paint(p, block.shrink(16.0), icon, ink);
     p.text(
         rect.min + Vec2::new(20.0, 78.0),
         egui::Align2::LEFT_TOP,
@@ -782,47 +756,11 @@ fn action_card(
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32) {
-    let s = Stroke::new(2.2, ink);
-    match icon {
-        Icon::New => {
-            p.line_segment([r.center_top(), r.center_bottom()], s);
-            p.line_segment([r.left_center(), r.right_center()], s);
-        }
-        Icon::Open => {
-            let body = Rect::from_min_max(r.min + Vec2::new(0.0, 4.0), r.max);
-            p.rect_stroke(body, CornerRadius::same(2), s, egui::StrokeKind::Middle);
-            p.line_segment(
-                [r.min + Vec2::new(0.0, 4.0), r.min + Vec2::new(6.0, 0.0)],
-                s,
-            );
-            p.line_segment(
-                [r.min + Vec2::new(6.0, 0.0), r.min + Vec2::new(10.0, 4.0)],
-                s,
-            );
-        }
-        Icon::Package => {
-            // A box with a lid line.
-            let body = Rect::from_min_max(r.min + Vec2::new(0.0, 3.0), r.max);
-            p.rect_stroke(body, CornerRadius::same(2), s, egui::StrokeKind::Middle);
-            let y = body.top() + 5.0;
-            p.line_segment([pos2(body.left(), y), pos2(body.right(), y)], s);
-            p.line_segment(
-                [
-                    pos2(r.center().x - 3.0, y + 4.0),
-                    pos2(r.center().x + 3.0, y + 4.0),
-                ],
-                s,
-            );
-        }
-    }
-}
-
 /// The Show Master mark: a play triangle and three cue bars, the top one lit.
 fn show_master_mark(p: &egui::Painter, r: Rect) {
     p.rect(
         r,
-        CornerRadius::same(10),
+        CornerRadius::same(R),
         Color32::from_rgb(20, 23, 28),
         Stroke::new(1.0, Color32::from_rgb(42, 47, 56)),
         egui::StrokeKind::Inside,
@@ -855,10 +793,15 @@ fn recent_row(ui: &mut egui::Ui, p: &Path) -> egui::Response {
     let there = p.is_file();
     let painter = ui.painter();
     if r.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(8), Color32::from_rgb(32, 36, 43));
+        painter.rect_filled(rect, CornerRadius::same(R), Color32::from_rgb(32, 36, 43));
     }
     let dot = pos2(rect.left() + 18.0, rect.center().y);
-    painter.circle_filled(dot, 4.0, if there { GREEN } else { LINE });
+    crate::ui_buttons::paint(
+        painter,
+        Rect::from_center_size(dot, Vec2::splat(16.0)),
+        if there { Icon::File } else { Icon::Warning },
+        if there { GREEN } else { crate::theme::WARN },
+    );
     painter.text(
         pos2(rect.left() + 34.0, rect.center().y - 8.0),
         egui::Align2::LEFT_CENTER,
@@ -910,7 +853,7 @@ fn path_field(ui: &mut egui::Ui, p: &Path, empty: &str) {
     Frame::new()
         .fill(BG)
         .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::same(R))
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.set_width(300.0);
@@ -922,9 +865,9 @@ fn path_field(ui: &mut egui::Ui, p: &Path, empty: &str) {
 
 fn form_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     Frame::new()
-        .fill(Color32::from_rgba_premultiplied(18, 20, 24, 242))
+        .fill(GLASS)
         .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(R))
         .inner_margin(Margin::symmetric(28, 24))
         .show(ui, |ui| {
             ui.set_max_width(760.0);
@@ -936,7 +879,7 @@ fn notice(ui: &mut egui::Ui, color: Color32, text: &str) {
     Frame::new()
         .fill(Color32::from_rgba_premultiplied(40, 14, 14, 230))
         .stroke(Stroke::new(1.0, color))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(R))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.label(RichText::new(text).color(color));

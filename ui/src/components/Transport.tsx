@@ -33,6 +33,7 @@ export function GoButton({ className = "" }: { className?: string }) {
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      <span className="go-block"><IconPlay /></span>
       <span className="go-label">GO</span>
       {!hasNext ? <span className="go-sub">no cue standing by</span> : null}
     </button>
@@ -88,6 +89,7 @@ export function PanicButton({ hold = false, className = "" }: { hold?: boolean; 
         onContextMenu={(e) => e.preventDefault()}
       >
         <span className="panic-fill" style={{ transitionDuration: holding ? `${HOLD_MS}ms` : "0ms" }} />
+        <span className="panic-block"><IconStop /></span>
         <span className="panic-label">PANIC</span>
         <span className="panic-sub">{fired ? "sent" : "hold 0.5 s"}</span>
       </button>
@@ -108,7 +110,8 @@ export function PanicButton({ hold = false, className = "" }: { hold?: boolean; 
         if (e.key === "Enter" && !e.repeat && pressPanic()) flash();
       }}
     >
-      <span className="panic-label">PANIC</span>
+      <span className="panic-block"><IconStop /></span>
+        <span className="panic-label">PANIC</span>
       <span className="panic-sub">{armed ? "press again!" : doubleTap ? "press twice" : "stop everything"}</span>
     </button>
   );
@@ -129,7 +132,7 @@ export function Transport({ touch = false, hold = touch, grid = touch }: { touch
           {paused ? <IconPlay size={20} /> : <IconPause size={20} />}
           <span>{paused ? "Resume" : "Pause"}</span>
         </button>
-        <button type="button" className="btn tbtn t-stop" data-testid="stop-all" onClick={() => void transport.stopAll()}>
+        <button type="button" className="btn danger tbtn t-stop" data-testid="stop-all" onClick={() => void transport.stopAll()}>
           <IconStop size={20} />
           <span>Stop all</span>
         </button>

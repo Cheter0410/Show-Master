@@ -16,6 +16,7 @@ mod inspector;
 pub mod table;
 
 use crate::app::App;
+use crate::btn::{self, button, Icon};
 use crate::{theme, util, widgets};
 use egui::{Color32, Id, RichText};
 use serde_json::{json, Value};
@@ -158,7 +159,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ui.add(egui::Label::new(RichText::new(what).strong()).truncate());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
-                                .button("Show inspector")
+                                .add(button(Icon::Up, "Show inspector").quiet())
                                 .on_hover_text("Unfold the inspector")
                                 .clicked()
                             {
@@ -171,8 +172,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let avail = ui.available_height();
             let (default, range) = if edit.insp.collapsible {
                 // Leave the table at least a header and three or four rows.
-                let max = (avail - 170.0).max(150.0);
-                ((avail * 0.5).clamp(150.0, max), 150.0..=max)
+                // (Two with touch controls, which make the inspector's own two bars higher.)
+                let (table, least) = if screen.touch {
+                    (125.0, 200.0)
+                } else {
+                    (170.0, 150.0)
+                };
+                let max = (avail - table).max(least);
+                ((avail * 0.5).clamp(least, max), least..=max)
             } else {
                 (340.0, 170.0..=760.0)
             };
@@ -274,15 +281,26 @@ pub(crate) fn template_menu(ui: &mut egui::Ui, out: &mut Vec<Out>) {
 }
 
 /// Add-cue buttons (one per type), or the same entries inside a menu.
-fn add_buttons(app: &App, ui: &mut egui::Ui, out: &mut Vec<Out>, in_menu: bool) {
-    for (kind, label) in ADD_TYPES {
+fn add_buttons(
+    app: &App,
+    ui: &mut egui::Ui,
+    out: &mut Vec<Out>,
+    types: &[(&str, &str)],
+    in_menu: bool,
+) {
+    for &(kind, label) in types {
         let hint = if kind == "audio" {
             "Add audio cues: choose one or more files".to_string()
         } else {
             format!("Add a {} cue after the selection", type_label_of(kind))
         };
-        let resp = ui
-            .add(egui::Button::new(label))
+        // Menu entries stay plain words.
+        let resp = if in_menu {
+            ui.button(label)
+        } else {
+            ui.add(button(type_icon(kind), label).quiet())
+        };
+        let resp = resp
             .accessible_name(format!("Add {kind} cue"))
             .on_hover_text(hint);
         if resp.clicked() {
@@ -319,7 +337,7 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
             "Select".to_string()
         };
         if ui
-            .add(egui::Button::new(text).selected(multi))
+            .add(button(if multi { Icon::Check } else { Icon::List }, text).selected(multi))
             .accessible_name("Select several cues")
             .on_hover_text("Tap cues to add them to the selection or remove them (like Ctrl-click)")
             .clicked()
@@ -328,7 +346,7 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
         }
     }
     if ui
-        .add_enabled(has_sel, egui::Button::new("Duplicate"))
+        .add_enabled(has_sel, button(Icon::Duplicate, "Duplicate").quiet())
         .accessible_name("Duplicate selected cues")
         .on_hover_text("Duplicate the selected cues (Ctrl+D)")
         .clicked()
@@ -336,14 +354,7 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
         out.push(Out::Action("duplicate"));
     }
     if ui
-        .add_enabled(
-            has_sel,
-            egui::Button::new(RichText::new("Delete").color(if has_sel {
-                theme::ERROR
-            } else {
-                theme::MUTED
-            })),
-        )
+        .add_enabled(has_sel, button(Icon::Trash, "Delete").remove())
         .accessible_name("Delete selected cues")
         .on_hover_text("Delete the selected cues (Delete / Backspace key, undo with Ctrl+Z)")
         .clicked()
@@ -356,7 +367,7 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
     if !notes.is_empty() {
         let open = notes.iter().filter(|n| !n.done).count();
         if ui
-            .button(format!("Rehearsal notes ({open})"))
+            .add(button(Icon::Text, format!("Rehearsal notes ({open})")).quiet())
             .on_hover_text("The notes taken in rehearsal, to work through")
             .clicked()
         {
@@ -368,27 +379,27 @@ fn selection_buttons(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
 /// GO / Stop all / PANIC and the NEXT label, laid out right to left.
 fn mini_transport(app: &mut App, ui: &mut egui::Ui, touch: bool) {
     let (h, extra) = if touch { (44.0, 16.0) } else { (30.0, 0.0) };
-    widgets::panic_button(app, ui, egui::vec2(92.0 + extra, h));
-    if ui
-        .add_sized(
-            [84.0 + extra, h],
-            egui::Button::new(RichText::new("Stop all").strong()),
-        )
-        .on_hover_text("Stop all cues (with the stop fade)")
-        .clicked()
-    {
+    widgets::panic_button(app, ui, egui::vec2(100.0 + extra, h));
+    if btn::tile(
+        ui,
+        egui::vec2(100.0 + extra, h),
+        Icon::Stop,
+        "Stop all",
+        "Stop all cues (with the stop fade)",
+        btn::Tile::Stop,
+    ) {
         app.stop_all();
     }
-    widgets::go_button(app, ui, egui::vec2(72.0 + extra, h));
+    widgets::go_button(app, ui, egui::vec2(88.0 + extra, h));
     next_label(app, ui);
 }
 
 fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
     let touch = crate::responsive::get(ui.ctx()).touch;
-    // Fit check: the full row (every cue type as a button) needs the room
-    // of a wide screen; otherwise the types fold into an "Add cue" menu, and
-    // if even that does not fit the transport moves to a second row.
-    let bw = |ui: &egui::Ui, t: &str| App::button_width(ui, t);
+    // Fit check: "Add cue" opens the menu with every type; as many types as fit (the common ones
+    // first) also have a button of their own. If even the menu does not leave the transport its
+    // room, it moves to a second row.
+    let bw = btn::width;
     let sel_w = bw(ui, "Duplicate")
         + bw(ui, "Delete")
         + bw(ui, "Lists")
@@ -398,23 +409,33 @@ fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
             0.0
         }
         + 16.0;
-    let types_w: f32 = ADD_TYPES.iter().map(|(_, l)| bw(ui, l)).sum::<f32>();
-    let transport_w = 248.0 + if touch { 48.0 } else { 0.0 } + 3.0 * 8.0;
+    let transport_w = 288.0 + if touch { 48.0 } else { 0.0 } + 3.0 * 8.0;
+    let notes = &app.client.state.show.rehearsal_notes;
+    let notes_w = if notes.is_empty() {
+        0.0
+    } else {
+        bw(ui, "Rehearsal notes (99)")
+    };
+    let fixed = bw(ui, "Add cue") + 20.0 + sel_w + notes_w + transport_w;
     let avail = ui.available_width();
-    // The full row keeps room for the "NEXT: cue" label; the folded row lets
-    // it shrink (it truncates) before the transport moves down.
-    let full = 70.0 + types_w + sel_w + transport_w + 140.0 <= avail;
-    let one_row = full || bw(ui, "Add cue") + 20.0 + sel_w + transport_w + 40.0 <= avail;
+    // The "NEXT: cue" label keeps room while types have buttons; without them it shrinks (it
+    // truncates) before the transport moves down.
+    let mut room = avail - fixed - 160.0;
+    let direct = ADD_TYPES
+        .iter()
+        .take_while(|(_, l)| {
+            room -= bw(ui, l);
+            room >= 0.0
+        })
+        .count();
+    let one_row = fixed + 40.0 <= avail;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if full {
-            ui.label(RichText::new("Add cue").color(theme::MUTED));
-            add_buttons(app, ui, out, false);
-        } else {
-            ui.menu_button("Add cue", |ui| add_buttons(app, ui, out, true))
-                .response
-                .on_hover_text("Add a cue after the selection");
-        }
+        btn::menu(ui, button(Icon::Plus, "Add cue"), |ui| {
+            add_buttons(app, ui, out, &ADD_TYPES, true)
+        })
+        .on_hover_text("Add a cue after the selection");
+        add_buttons(app, ui, out, &ADD_TYPES[..direct], false);
         ui.separator();
         selection_buttons(app, ui, out);
         if one_row {
@@ -521,7 +542,7 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
     let several = lists.len() > 1;
     let mut dialog = None;
     let mut toggle = None;
-    ui.menu_button("Lists", |ui| {
+    btn::menu(ui, button(Icon::List, "Lists").quiet(), |ui| {
         if ui.button("New cue list…").clicked() {
             dialog = Some(ListDialog::New(format!("List {}", lists.len() + 1)));
         }
@@ -549,7 +570,6 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     })
-    .response
     .on_hover_text("Add, rename or delete cue lists");
     if let Some((list, test)) = toggle {
         app.cmd(json!({ "cmd": "update_list", "list": list, "patch": { "test": test } }));
@@ -583,12 +603,12 @@ fn list_dialog(app: &mut App, ctx: &egui::Context, out: &mut Vec<Out>) {
                 let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                         keep = false;
                     }
                     let ok = !name.trim().is_empty();
                     if (ui
-                        .add_enabled(ok, egui::Button::new(if new { "Create" } else { "Rename" }))
+                        .add_enabled(ok, button(Icon::Check, if new { "Create" } else { "Rename" }).primary())
                         .clicked()
                         || enter)
                         && ok
@@ -622,15 +642,12 @@ fn list_dialog(app: &mut App, ctx: &egui::Context, out: &mut Vec<Out>) {
                 ));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                         keep = false;
                     }
                     if ui
                         .add(
-                            egui::Button::new(
-                                RichText::new("Delete list").strong().color(Color32::WHITE),
-                            )
-                            .fill(theme::PANIC),
+                            button(Icon::Trash, "Delete list").danger(),
                         )
                         .clicked()
                     {
@@ -653,7 +670,7 @@ fn list_dialog(app: &mut App, ctx: &egui::Context, out: &mut Vec<Out>) {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-/// A flat tab: strong text and a blue underline when active.
+/// A flat tab: strong text and a line in the app's colour when active.
 pub(crate) fn tab(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Response {
     let text = if on {
         RichText::new(label)
@@ -669,10 +686,28 @@ pub(crate) fn tab(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui:
         ui.painter().hline(
             resp.rect.x_range().shrink(4.0),
             resp.rect.bottom() + 3.0,
-            egui::Stroke::new(2.5, theme::EDIT),
+            egui::Stroke::new(3.0, theme::NEXT),
         );
     }
     resp
+}
+
+/// The symbol of a cue type.
+pub fn type_icon(kind: &str) -> Icon {
+    match kind {
+        "audio" => Icon::Sound,
+        "fade" => Icon::Down,
+        "midi" => Icon::Grid,
+        "osc" => Icon::Network,
+        "lantern" => Icon::Light,
+        "maestro" => Icon::Metronome,
+        "http" => Icon::Link,
+        "music" => Icon::Music,
+        "timecode" => Icon::Clock,
+        "control" => Icon::Settings,
+        "group" => Icon::Folder,
+        _ => Icon::Text,
+    }
 }
 
 pub fn type_label_of(kind: &str) -> &'static str {

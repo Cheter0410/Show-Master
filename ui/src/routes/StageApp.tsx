@@ -1,4 +1,5 @@
 // /stage – stage manager monitor: readable from a distance, nothing to press but navigation.
+import { IconEye, IconPrint } from "../components/icons";
 import { useEffect, useState } from "react";
 import { ConnDot } from "../components/Panels";
 import { cueLabel, findCue, findList, cuesAfter, TYPE_LABELS } from "../cues";
@@ -47,10 +48,10 @@ export function StageApp() {
         {paused ? <span className="tag tag-paused">PAUSED</span> : null}
         <span className={`mode-badge ${mode}`}>{mode === "live" ? "LIVE" : mode === "rehearsal" ? "REHEARSAL" : "EDIT"}</span>
         <a className="btn ghost r-switch" href={sheet} target="_blank" rel="noreferrer" data-testid="stage-sheet">
-          Cue sheet
+          <IconPrint /> Cue sheet
         </a>
         <a className="btn ghost r-switch" href="/view" data-testid="stage-to-view">
-          View
+          <IconEye /> View
         </a>
       </header>
       <div className="stage-clocks num">

@@ -8,6 +8,7 @@
 pub mod app;
 pub mod autostart;
 pub mod background;
+mod btn;
 pub mod client;
 pub mod clipboard;
 pub mod edit;
@@ -22,6 +23,7 @@ pub mod responsive;
 pub mod setup;
 pub mod theme;
 pub mod tray;
+mod ui_buttons;
 pub mod ui_kit;
 pub mod util;
 pub mod widgets;

@@ -5,7 +5,7 @@ import { run, transport } from "../commands";
 import { route, submitPin } from "../session";
 import { dismissToast, toast, useApp } from "../store";
 import { formatKhz, formatWallClock } from "../time";
-import { IconLock, IconX } from "./icons";
+import { IconLock, IconReset, IconX } from "./icons";
 
 // ---------- stage manager notes ----------
 
@@ -64,7 +64,7 @@ export function LogView({ canClear = false }: { canClear?: boolean }) {
         Log
         {canClear ? (
           <button className="btn ghost tiny" onClick={() => void run({ cmd: "clear_log" })}>
-            clear
+            Clear
           </button>
         ) : null}
       </h3>
@@ -169,7 +169,7 @@ export function ConnectionBanner() {
       <div className="conn-banner kicked" role="alert" data-testid="conn-banner">
         <b>DISCONNECTED BY THE OPERATOR</b>
         <button className="btn" onClick={() => location.reload()}>
-          Reconnect
+          <IconReset /> Reconnect
         </button>
       </div>
     );
@@ -274,7 +274,7 @@ export function PulseNotice() {
         {open.length > PULSE_LINES ? <span className="muted">and {open.length - PULSE_LINES} more</span> : null}
       </div>
       <button className="btn" data-testid="pulse-hide" onClick={() => setHidden((h) => [...h, ...open.map(key), ...(lost ? ["lost"] : [])])}>
-        Hide
+        <IconX /> Hide
       </button>
     </div>
   );

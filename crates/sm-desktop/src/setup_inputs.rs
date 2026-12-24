@@ -5,6 +5,7 @@
 use super::super::{
     form, heading, hint, num_field, row, small_button, text_field, unit, SetupState,
 };
+use crate::btn::{button, Icon};
 use crate::model::{MidiLast, UiState};
 use crate::theme;
 use egui::{Id, RichText};
@@ -436,7 +437,7 @@ fn mapping_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                     "Learn"
                 };
                 if ui
-                    .button(learn_text)
+                    .add(button(Icon::Record, learn_text).small())
                     .on_hover_text("Fill the trigger from the next incoming message")
                     .clicked()
                 {
@@ -457,7 +458,7 @@ fn mapping_section(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     if maps.is_empty() {
         hint(ui, "No mappings: incoming MIDI does nothing.");
     }
-    if ui.button("Add mapping").clicked() {
+    if ui.add(button(Icon::Plus, "Add mapping")).clicked() {
         let mut v = maps.clone();
         v.push(MidiMapping::default());
         new = Some(v);

@@ -3,6 +3,7 @@
 //! "Connect" button that invites them (`rtp_connect`).
 
 use super::{form, heading, hint, row, small_button, unit, SetupState};
+use crate::btn::{button, Icon};
 use crate::model::{DiscoveredPeer, UiState};
 use crate::theme;
 use egui::RichText;
@@ -85,7 +86,7 @@ pub(super) fn rtp_discovered(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState
                         }
                         state => {
                             if ui
-                                .button("Connect")
+                                .add(button(Icon::Link, "Connect"))
                                 .on_hover_text(format!("Invite {} ({})", d.name, d.addr))
                                 .clicked()
                             {

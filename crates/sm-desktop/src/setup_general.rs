@@ -2,6 +2,7 @@
 //! "About / Updates".
 
 use super::{form, heading, hint, num_field, row, small_button, text_field, unit, SetupState};
+use crate::btn::{button, Icon};
 use crate::model::UiState;
 use crate::theme;
 use crate::util::parse_time;
@@ -264,7 +265,7 @@ pub(super) fn general_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     if alarms.is_empty() {
         hint(ui, "No alarms.");
     }
-    if ui.button("Add alarm").clicked() {
+    if ui.add(button(Icon::Plus, "Add alarm")).clicked() {
         let mut list = alarms.clone();
         let at = list.iter().map(|a| a.at).fold(0.0, f64::max) + 3600.0;
         list.push(TimerAlarm {
@@ -339,7 +340,7 @@ pub(super) fn about_tab(ui: &mut egui::Ui, s: &UiState, out: &mut SetupState) {
                 "checking" | "downloading" | "installing" | "restarting"
             );
             if ui
-                .add_enabled(!busy, egui::Button::new("Check for updates now"))
+                .add_enabled(!busy, button(Icon::Refresh, "Check for updates now"))
                 .clicked()
             {
                 out.send(json!({ "cmd": "check_update" }));
@@ -366,11 +367,11 @@ pub(super) fn about_tab(ui: &mut egui::Ui, s: &UiState, out: &mut SetupState) {
     hint(ui, "The log file helps with support requests:");
     ui.monospace(s.log_file.clone().unwrap_or_else(log_hint));
     ui.horizontal(|ui| {
-        if s.log_file.is_some() && ui.button("Show log folder").clicked() {
+        if s.log_file.is_some() && ui.add(button(Icon::Folder, "Show log folder")).clicked() {
             out.outbox_push(super::Out::OpenLogFolder);
         }
         if ui
-            .button("Export diagnostics…")
+            .add(button(Icon::Export, "Export diagnostics…"))
             .on_hover_text("Log, system and show state in one text file")
             .clicked()
         {
@@ -532,7 +533,7 @@ fn panic_messages(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         save(st, &next);
     }
     ui.horizontal(|ui| {
-        if ui.button("Add OSC message").clicked() {
+        if ui.add(button(Icon::Plus, "Add OSC message")).clicked() {
             let mut next = list.clone();
             next.push(PanicMessage::Osc(OscMessage {
                 address: "/blackout".into(),
@@ -540,7 +541,7 @@ fn panic_messages(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             }));
             save(st, &next);
         }
-        if ui.button("Add MIDI message").clicked() {
+        if ui.add(button(Icon::Plus, "Add MIDI message")).clicked() {
             let mut next = list.clone();
             next.push(PanicMessage::Midi {
                 port: s

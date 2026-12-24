@@ -2,6 +2,7 @@
 //! LTC, MTC, jump policy per cue list).
 
 use super::{form, heading, hint, num_field, row, small_button, text_field, unit, SetupState};
+use crate::btn::{button, Icon};
 use crate::model::UiState;
 use crate::theme;
 use egui::RichText;
@@ -100,7 +101,7 @@ pub(super) fn midi_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         hint(ui, "No aliases yet.");
     }
     ui.horizontal(|ui| {
-        if ui.button("Add alias").clicked() {
+        if ui.add(button(Icon::Plus, "Add alias")).clicked() {
             let mut a = aliases.clone();
             a.push(MidiPortAlias {
                 name: format!("Port {}", a.len() + 1),
@@ -109,7 +110,7 @@ pub(super) fn midi_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             new_aliases = Some(a);
         }
         if ui
-            .button("MIDI panic")
+            .add(button(Icon::Stop, "MIDI panic").danger())
             .on_hover_text("Send all-notes-off on every port")
             .clicked()
         {
@@ -170,7 +171,7 @@ pub(super) fn midi_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         .show(ui, |ui| {
             for (i, a) in rtp.connect_to.iter().enumerate() {
                 ui.monospace(a);
-                if ui.button("Connect now").clicked() {
+                if ui.add(button(Icon::Link, "Connect now").small()).clicked() {
                     st.send_toast(
                         json!({ "cmd": "rtp_connect", "addr": a }),
                         format!("Inviting {a}…"),
@@ -202,7 +203,7 @@ pub(super) fn midi_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         let addr = st.peer_addr.trim().to_string();
         let ok = valid_peer_addr(&addr) && !rtp.connect_to.contains(&addr);
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.add_enabled(ok, egui::Button::new("Add peer")).clicked() || (enter && ok) {
+        if ui.add_enabled(ok, button(Icon::Plus, "Add peer")).clicked() || (enter && ok) {
             let mut list = rtp.connect_to.clone();
             list.push(addr);
             st.update_show(json!({ "rtp_midi": { "connect_to": list } }));
@@ -338,13 +339,13 @@ pub(super) fn timecode_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) 
             }
         });
         row(ui, "Test", |ui| {
-            for (label, cmd) in [
-                ("Start", "tc_start"),
-                ("Pause", "tc_pause"),
-                ("Stop", "tc_stop"),
+            for (icon, label, cmd) in [
+                (Icon::Play, "Start", "tc_start"),
+                (Icon::Pause, "Pause", "tc_pause"),
+                (Icon::Stop, "Stop", "tc_stop"),
             ] {
                 if ui
-                    .button(label)
+                    .add(button(icon, label))
                     .on_hover_text(format!("Timecode generator: {label}"))
                     .clicked()
                 {

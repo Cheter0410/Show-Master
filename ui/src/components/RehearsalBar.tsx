@@ -1,5 +1,6 @@
 // Rehearsal mode: the rehearsal controls above the dashboard (desktop browser and tablet),
 // the note dialog and the list of rehearsal notes.
+import { IconCheck, IconChevronRight, IconEdit, IconFlag, IconLeft, IconList, IconReset, IconSkipBack, IconTrash, IconX } from "./icons";
 import { useState } from "react";
 import type { RehearsalNote } from "../api";
 import { run, send } from "../commands";
@@ -37,16 +38,16 @@ export function RehearsalBar() {
       <span className="rb-group">
         {[-10, -5, 5, 10].map((s) => (
           <button key={s} className="btn" disabled={!playing} onClick={() => nudge(s)} title="Move the playing song; the timecode jumps with it" aria-label={s < 0 ? `Jump back ${-s} seconds` : `Jump ahead ${s} seconds`}>
-            {s > 0 ? `+${s}` : s} s
+            {s > 0 ? <IconChevronRight /> : <IconLeft />} {s > 0 ? `+${s}` : s} s
           </button>
         ))}
       </span>
       <span className="rb-group">
         <button className="btn" onClick={() => void run({ cmd: "again" })} title="Play again from where you last jumped to, or from the start" data-testid="again">
-          Again
+          <IconReset /> Again
         </button>
         <button className="btn" disabled={!playing} onClick={() => current != null && void run({ cmd: "seek_cue", cue: current, time: 0 })} title="Play the song from its start">
-          From start
+          <IconSkipBack /> From start
         </button>
       </span>
       <span className="rb-group">
@@ -62,22 +63,22 @@ export function RehearsalBar() {
             );
           }}
         >
-          Set marker
+          <IconFlag /> Set marker
         </button>
         {cue
           ? markers.map((m, i) => (
               <button key={i} className="btn rb-marker" onClick={() => void run({ cmd: "jump_to_marker", cue: cue.id, marker: i })} title="Play from this marker (with the pre-roll)">
-                {m.name || `Marker ${i + 1}`}
+                <IconFlag /> {m.name || `Marker ${i + 1}`}
               </button>
             ))
           : null}
       </span>
       <span className="spacer" />
-      <button className="btn primary" onClick={() => setWriting(true)} data-testid="note">
-        Note…
+      <button className="btn" onClick={() => setWriting(true)} data-testid="note">
+        <IconEdit /> Note…
       </button>
       <button className="btn" onClick={() => setList(true)} data-testid="notes">
-        Notes ({open})
+        <IconList /> Notes ({open})
       </button>
       {writing ? <NoteDialog onClose={() => setWriting(false)} /> : null}
       {list ? <NotesList notes={notes} onClose={() => setList(false)} /> : null}
@@ -103,10 +104,10 @@ function NoteDialog({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            Cancel
+            <IconX /> Cancel
           </button>
           <button className="btn primary" disabled={!text.trim()} onClick={() => void save()}>
-            Save note
+            <IconCheck /> Save note
           </button>
         </>
       }
@@ -150,8 +151,8 @@ function NotesList({ notes, onClose }: { notes: RehearsalNote[]; onClose: () => 
                   <span className="rnote-text">{n.text}</span>
                   <span className="rnote-info muted small">{[n.time, n.cue_label ? `Cue ${n.cue_label}` : "", n.position].filter(Boolean).join(" · ")}</span>
                 </span>
-                <button className="btn small ghost" onClick={() => void run({ cmd: "delete_note", id: n.id })}>
-                  Delete
+                <button className="btn small quiet danger" onClick={() => void run({ cmd: "delete_note", id: n.id })}>
+                  <IconTrash /> Delete
                 </button>
               </li>
             ))}

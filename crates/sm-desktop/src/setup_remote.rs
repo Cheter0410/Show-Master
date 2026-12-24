@@ -2,6 +2,7 @@
 //! connected clients.
 
 use super::{banner, form, heading, hint, num_field, row, text_field, unit, SetupState};
+use crate::btn::{button, Icon};
 use crate::model::UiState;
 use crate::theme;
 use egui::{Color32, RichText};
@@ -139,7 +140,7 @@ fn mdns_url(ui: &mut egui::Ui, s: &UiState) {
                         .monospace()
                         .strong()
                         .size(20.0)
-                        .color(theme::RUNNING),
+                        .color(theme::NEXT),
                 );
             });
             unit(
@@ -294,7 +295,7 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                         .small()
                         .color(theme::WARN),
                 );
-                if ui.button("Done").clicked() {
+                if ui.add(button(Icon::Check, "Done")).clicked() {
                     st.pair_shown = None;
                 }
             });
@@ -302,14 +303,14 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     } else if r.enabled && !s.remote.urls.is_empty() {
         ui.horizontal(|ui| {
             if ui
-                .button("Pair a control device")
+                .add(button(Icon::Link, "Pair a control device"))
                 .on_hover_text("GO, Stop, PANIC ... without typing the control PIN")
                 .clicked()
             {
                 st.outbox_push(super::Out::Pair("control"));
             }
             if ui
-                .button("Pair a view-only device")
+                .add(button(Icon::Eye, "Pair a view-only device"))
                 .on_hover_text("Display / stage manager view")
                 .clicked()
             {
@@ -328,7 +329,7 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                     ui.label(&p.role);
                     ui.label(fmt_since(p.created_ms));
                     if ui
-                        .button("Revoke")
+                        .add(button(Icon::Trash, "Revoke").remove().small())
                         .on_hover_text(format!("Log {} out for good", p.name))
                         .clicked()
                     {
@@ -340,7 +341,9 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                     ui.end_row();
                 }
             });
-        if s.remote.pairings.len() > 1 && ui.button("Revoke all").clicked() {
+        if s.remote.pairings.len() > 1
+            && ui.add(button(Icon::Trash, "Revoke all").danger()).clicked()
+        {
             st.send_toast(
                 json!({ "cmd": "revoke_all_pairings" }),
                 "All paired devices revoked",
@@ -368,8 +371,8 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
             ui.end_row();
             for c in clients {
                 let color = match c.role.as_str() {
-                    "admin" => theme::ERROR,
-                    "control" => theme::RUNNING,
+                    "admin" => theme::WARN,
+                    "control" => theme::NEXT,
                     _ => theme::MUTED,
                 };
                 ui.label(RichText::new(&c.role).strong().color(color));
@@ -381,7 +384,7 @@ pub(super) fn remote_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                     ui.label(&c.device).on_hover_text(&c.agent);
                 }
                 if ui
-                    .button("Disconnect")
+                    .add(button(Icon::Close, "Disconnect").remove().small())
                     .on_hover_text(format!("Disconnect {}", c.addr))
                     .clicked()
                 {

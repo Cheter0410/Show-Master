@@ -5,6 +5,7 @@
 use super::fields::{self, Opts};
 use super::inspector::{curve_combo, kind_patch, label, time_field};
 use super::{fmt_db_field, fmt_secs, parse_db, parse_secs, EditState, Out};
+use crate::btn::{button, icon_only, Icon};
 use crate::model::{Phase, Tick, UiState};
 use crate::{theme, util};
 use egui::{pos2, vec2, Color32, Id, Mesh, Rect, RichText, Sense, Shape, Stroke, Ui};
@@ -153,7 +154,7 @@ pub(crate) fn audio_tab(
     ui.horizontal(|ui| {
         ui.label(RichText::new("File").color(theme::MUTED));
         if ui
-            .button("Choose…")
+            .add(button(Icon::Folder, "Choose…"))
             .accessible_name("Choose audio file")
             .on_hover_text("Choose the audio file of this cue")
             .clicked()
@@ -178,7 +179,7 @@ pub(crate) fn audio_tab(
             ui.label(RichText::new("Jump to").color(theme::MUTED));
             for (i, m) in a.markers.iter().enumerate() {
                 if ui
-                    .button(RichText::new(m.name.as_str()).color(theme::NEXT))
+                    .add(button(Icon::Flag, m.name.as_str()).small())
                     .accessible_name(format!("Jump to marker {}", i + 1))
                     .on_hover_text(
                         "Play from this marker, with the pre-roll (a stopped cue is loaded \
@@ -582,7 +583,7 @@ fn waveform(
             }
             let galley = painter.layout_no_wrap(
                 name.to_uppercase(),
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(12.0),
                 Color32::BLACK,
             );
             if band.width() > galley.size().x + 8.0 {
@@ -600,7 +601,7 @@ fn waveform(
                 pos2(x + 3.0, rect.top() + 2.0),
                 egui::Align2::LEFT_TOP,
                 &m.name,
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(12.0),
                 theme::NEXT,
             );
         }
@@ -609,7 +610,7 @@ fn waveform(
                 strip.center(),
                 egui::Align2::CENTER_CENTER,
                 "drag here to loop a part",
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(12.0),
                 Color32::from_gray(110),
             );
         }
@@ -939,7 +940,7 @@ fn waveform(
                 ui.add_space(8.0);
                 let zoomed = span < duration - 1e-9;
                 if ui
-                    .add_enabled(zoomed, egui::Button::new("Fit").small())
+                    .add_enabled(zoomed, button(Icon::Search, "Fit").quiet().small())
                     .on_hover_text("Show the whole file")
                     .clicked()
                 {
@@ -947,7 +948,10 @@ fn waveform(
                 }
                 let centre = (v0 + v1) / 2.0;
                 if ui
-                    .add_enabled(span > MIN_VIEW, egui::Button::new("+").small())
+                    .add_enabled(
+                        span > MIN_VIEW,
+                        icon_only(Icon::Plus, "Zoom in").quiet().small(),
+                    )
                     .accessible_name("Zoom in")
                     .on_hover_text("Zoom in (or Ctrl / Cmd + wheel, pinch)")
                     .clicked()
@@ -955,7 +959,7 @@ fn waveform(
                     set_view(edit, (centre - span / 4.0, centre + span / 4.0));
                 }
                 if ui
-                    .add_enabled(zoomed, egui::Button::new("−").small())
+                    .add_enabled(zoomed, icon_only(Icon::Minus, "Zoom out").quiet().small())
                     .accessible_name("Zoom out")
                     .on_hover_text("Zoom out")
                     .clicked()
@@ -1033,7 +1037,7 @@ pub(crate) fn routing_tab(ui: &mut Ui, show: &Show, cue: &Cue, out: &mut Vec<Out
     let set = |r: Vec<Crosspoint>| Out::Cmd(kind_patch(id, json!({ "routing": r })));
     ui.horizontal(|ui| {
         if ui
-            .add_enabled(!is_default, egui::Button::new("Default"))
+            .add_enabled(!is_default, button(Icon::Refresh, "Default"))
             .accessible_name("Default routing")
             .on_hover_text("Use the default routing (file channels to the first outputs)")
             .clicked()
@@ -1041,7 +1045,7 @@ pub(crate) fn routing_tab(ui: &mut Ui, show: &Show, cue: &Cue, out: &mut Vec<Out
             out.push(set(Vec::new()));
         }
         if ui
-            .button("Clear")
+            .add(button(Icon::Close, "Clear"))
             .accessible_name("Clear routing")
             .on_hover_text("Route nothing (the cue plays silently)")
             .clicked()
@@ -1096,8 +1100,8 @@ pub(crate) fn routing_tab(ui: &mut Ui, show: &Show, cue: &Cue, out: &mut Vec<Out
                                 eff.iter().find(|p| p.src == src && p.out == oi && is_on(p));
                             let text = point.map(|p| fmt_db_field(p.db)).unwrap_or_default();
                             let (fill, color) = match (point, is_default) {
-                                (Some(_), false) => (theme::RUNNING, Color32::WHITE),
-                                (Some(_), true) => (theme::RUNNING_BG, Color32::from_gray(210)),
+                                (Some(_), false) => (theme::ACCENT_BG, Color32::WHITE),
+                                (Some(_), true) => (theme::NEXT_BG, Color32::from_gray(215)),
                                 (None, _) => (ui.visuals().extreme_bg_color, theme::MUTED),
                             };
                             let resp = ui
@@ -1219,8 +1223,7 @@ fn marker_rows(
 ) {
     label(ui, "Markers");
     ui.horizontal(|ui| {
-        if ui
-            .button("Add marker")
+        if ui.add(button(Icon::Plus, "Add marker"))
             .accessible_name("Add marker")
             .on_hover_text(
                 "A jump target (verse, chorus, bar 33): its button under the waveform plays from there, with the \
@@ -1283,7 +1286,7 @@ fn marker_rows(
                 move |x| w(&|m: &mut JumpMarker| m.time = x),
             );
             if ui
-                .small_button("Remove")
+                .add(button(Icon::Trash, "Remove").remove().small())
                 .accessible_name(format!("Remove marker {}", i + 1))
                 .clicked()
             {
@@ -1300,7 +1303,7 @@ fn loops_rows(ui: &mut Ui, edit: &mut EditState, out: &mut Vec<Out>, id: u64, a:
     label(ui, "Vamps");
     ui.horizontal(|ui| {
         if ui
-            .button("Add loop")
+            .add(button(Icon::Plus, "Add loop"))
             .accessible_name("Add loop")
             .on_hover_text(
                 "A part that loops until it is released: GO (if set), Release loop in Live, a \
@@ -1381,7 +1384,7 @@ fn loops_rows(ui: &mut Ui, edit: &mut EditState, out: &mut Vec<Out>, id: u64, a:
                     move |x| w(&|l: &mut Loop| l.end = x),
                 );
                 if ui
-                    .small_button("Remove")
+                    .add(button(Icon::Trash, "Remove").remove().small())
                     .accessible_name(format!("Remove loop {}", i + 1))
                     .clicked()
                 {

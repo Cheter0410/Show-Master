@@ -135,7 +135,25 @@ pub fn meter_bridge(
     }
     let scale_w = 22.0;
     let led_h = 12.0;
-    let label_h = if rect.height() > 120.0 { 30.0 } else { 16.0 };
+    let gap = 4.0;
+    let col_w = ((rect.width() - scale_w - gap * (n as f32 - 1.0)) / n as f32).clamp(6.0, 34.0);
+    // Names under the numbers. Where one is wider than its meter they all stand upright, so that
+    // "Foldback" and "Surround L" can be read; long ones end with an ellipsis.
+    let names: Vec<_> = (0..n)
+        .map(|i| {
+            let font = FontId::proportional(12.0);
+            super::cues::elided(ui, name_of(i).unwrap_or_default(), font, theme::MUTED, 76.0)
+        })
+        .collect();
+    let widest = names.iter().map(|g| g.size().x).fold(0.0, f32::max);
+    let upright = widest > col_w + gap - 1.0;
+    let names_h = match (rect.height(), upright) {
+        (h, _) if h <= 120.0 || widest <= 0.0 => 0.0,
+        (_, false) => 15.0,
+        (h, true) if h > 90.0 + widest => widest + 4.0,
+        _ => 0.0,
+    };
+    let label_h = 17.0 + names_h;
     let bars = Rect::from_min_max(
         Pos2::new(rect.left() + scale_w, rect.top() + led_h + 4.0),
         Pos2::new(rect.right(), rect.bottom() - label_h),
@@ -146,7 +164,7 @@ pub fn meter_bridge(
     for db in TICKS {
         let yy = y(db);
         // Skip a label that would collide with the one above (small heights).
-        if yy - last_label_y < 11.0 {
+        if yy - last_label_y < 13.0 {
             continue;
         }
         last_label_y = yy;
@@ -154,12 +172,10 @@ pub fn meter_bridge(
             Pos2::new(rect.left() + scale_w - 4.0, yy),
             Align2::RIGHT_CENTER,
             format!("{}", db.abs() as i32),
-            FontId::monospace(10.0),
+            FontId::monospace(12.0),
             theme::MUTED,
         );
     }
-    let gap = 4.0;
-    let col_w = ((bars.width() - gap * (n as f32 - 1.0)) / n as f32).clamp(6.0, 34.0);
     let bg = ui.visuals().extreme_bg_color;
     let hc = ui.visuals().override_text_color.is_some();
     for (i, c) in ballistics.channels.iter().enumerate() {
@@ -238,18 +254,20 @@ pub fn meter_bridge(
             Pos2::new(col.center().x, label_top),
             Align2::CENTER_TOP,
             format!("{}", i + 1),
-            FontId::monospace(11.0),
+            FontId::monospace(12.0),
             ui.visuals().text_color(),
         );
-        if label_h > 20.0 {
-            if let Some(name) = name_of(i) {
-                let g = painter.layout(name, FontId::proportional(10.0), theme::MUTED, col_w + gap);
-                let g_w = g.size().x;
-                painter.galley(
-                    Pos2::new(col.center().x - g_w / 2.0, label_top + 13.0),
-                    g,
-                    theme::MUTED,
+        if let Some(g) = names.get(i).filter(|_| names_h > 0.0) {
+            let (size, x) = (g.size(), col.center().x);
+            if upright {
+                let at = Pos2::new(x - size.y / 2.0, label_top + 16.0 + size.x);
+                painter.add(
+                    egui::epaint::TextShape::new(at, g.clone(), theme::MUTED)
+                        .with_angle(-std::f32::consts::FRAC_PI_2),
                 );
+            } else {
+                let at = Pos2::new(x - size.x / 2.0, label_top + 13.0);
+                painter.galley(at, g.clone(), theme::MUTED);
             }
         }
     }
@@ -258,7 +276,7 @@ pub fn meter_bridge(
 
 /// Width the meter bridge needs for `channels` channels.
 pub fn meter_width(channels: usize) -> f32 {
-    22.0 + channels.max(1) as f32 * 22.0
+    22.0 + channels.max(1) as f32 * 24.0
 }
 
 /// Local state of a master fader (between the user's drag and the engine).
@@ -335,8 +353,8 @@ pub fn master_fader(ui: &mut egui::Ui, rect: Rect, fader: &mut Fader, engine_db:
     painter.text(
         Pos2::new(rect.center().x, rect.top()),
         Align2::CENTER_TOP,
-        "MASTER",
-        FontId::proportional(11.0),
+        "Master",
+        FontId::proportional(12.0),
         theme::MUTED,
     );
     let hot = shown > 0.05;

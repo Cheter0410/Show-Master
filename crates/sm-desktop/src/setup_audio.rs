@@ -4,6 +4,7 @@
 use super::{
     banner, form, heading, hint, num_field, row, small_button, text_field, unit, SetupState,
 };
+use crate::btn::{button, Icon};
 use crate::model::{DeviceEntry, UiState};
 use crate::theme;
 use egui::RichText;
@@ -78,13 +79,10 @@ pub(super) fn audio_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
     let (mut apply, mut revert) = (false, false);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let mut b = egui::Button::new(RichText::new("Apply audio settings").strong());
-        if pending {
-            b = b.fill(theme::EDIT);
-        }
+        let b = button(Icon::Check, "Apply audio settings").primary();
         apply = ui.add_enabled(pending, b).clicked();
         revert = ui
-            .add_enabled(pending, egui::Button::new("Revert"))
+            .add_enabled(pending, button(Icon::Undo, "Revert").quiet())
             .clicked();
         hint(
             ui,
@@ -283,10 +281,10 @@ pub(super) fn patch_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         ui.label("Replace the patch by:");
         for l in &s.layouts {
             if ui
-                .add(egui::Button::selectable(
-                    st.confirm_layout.as_deref() == Some(l.as_str()),
-                    l.as_str(),
-                ))
+                .add(
+                    button(Icon::Grid, l.as_str())
+                        .selected(st.confirm_layout.as_deref() == Some(l.as_str())),
+                )
                 .on_hover_text(format!("Apply the {l} layout template"))
                 .clicked()
             {
@@ -306,14 +304,14 @@ pub(super) fn patch_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
                     "Replace all outputs by the \"{layout}\" template? Cue routings may need checking afterwards (Undo works)."
                 ));
                 ui.horizontal(|ui| {
-                    if ui.button(RichText::new(format!("Apply layout {layout}")).strong()).clicked() {
+                    if ui.add(button(Icon::Check, format!("Apply layout {layout}")).primary()).clicked() {
                         st.send_toast(
                             json!({ "cmd": "apply_layout", "layout": layout }),
                             format!("Layout {layout} applied"),
                         );
                         st.confirm_layout = None;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                         st.confirm_layout = None;
                     }
                 });
@@ -386,7 +384,7 @@ pub(super) fn patch_tab(ui: &mut egui::Ui, st: &mut SetupState, s: &UiState) {
         hint(ui, "No outputs - add one or apply a layout template.");
     }
     ui.horizontal(|ui| {
-        if ui.button("Add output").clicked() {
+        if ui.add(button(Icon::Plus, "Add output")).clicked() {
             let mut p = patch.clone();
             let used: Vec<u16> = p.outputs.iter().map(|o| o.channel).collect();
             let free = (0..channels as u16)

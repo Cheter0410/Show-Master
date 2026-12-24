@@ -19,6 +19,7 @@ mod midi;
 pub(crate) mod remote;
 
 use crate::app::App;
+use crate::btn::{button, Icon};
 use crate::model::UiState;
 use crate::theme;
 use egui::{Color32, Id, Key, RichText};
@@ -233,17 +234,32 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     flush(app);
 }
 
+fn tab_icon(tab: Tab) -> Icon {
+    match tab {
+        Tab::Audio => Icon::Sound,
+        Tab::Patch => Icon::Table,
+        Tab::Midi => Icon::Music,
+        Tab::Timecode => Icon::Clock,
+        Tab::Remote => Icon::Network,
+        Tab::Hotkeys => Icon::Grid,
+        Tab::General => Icon::Settings,
+        Tab::About => Icon::Info,
+    }
+}
+
 fn tab_column(ui: &mut egui::Ui, st: &mut SetupState) {
     let w = if crate::responsive::get(ui.ctx()).touch {
-        170.0
+        215.0
     } else {
-        140.0
+        180.0
     };
     ui.vertical(|ui| {
         ui.set_width(w);
         ui.spacing_mut().item_spacing.y = 4.0;
         for (tab, label) in TABS {
-            let b = egui::Button::selectable(st.tab == tab, label).min_size(egui::vec2(w, 30.0));
+            let b = button(tab_icon(tab), label)
+                .selected(st.tab == tab)
+                .min_width(w);
             if ui.add(b).clicked() && st.tab != tab {
                 st.tab = tab;
                 st.capture = None;
@@ -258,11 +274,7 @@ fn tab_row(ui: &mut egui::Ui, st: &mut SetupState) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for (tab, label) in TABS {
-            if ui
-                .add(egui::Button::selectable(st.tab == tab, label))
-                .clicked()
-                && st.tab != tab
-            {
+            if crate::edit::tab(ui, st.tab == tab, label, label).clicked() && st.tab != tab {
                 st.tab = tab;
                 st.capture = None;
                 st.confirm_layout = None;
@@ -375,7 +387,12 @@ fn field_id(key: &str) -> Id {
 /// A section heading.
 fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(6.0);
-    ui.label(RichText::new(text).strong().size(16.0));
+    ui.horizontal(|ui| {
+        // The app's colour marks where a section begins.
+        let (mark, _) = ui.allocate_exact_size(egui::vec2(3.0, 16.0), egui::Sense::hover());
+        ui.painter().rect_filled(mark, 0.0, theme::NEXT);
+        ui.label(RichText::new(text).strong().size(16.0));
+    });
     ui.add_space(2.0);
 }
 
@@ -478,7 +495,11 @@ fn unit(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(theme::MUTED));
 }
 
-/// Small "Remove" style button.
+/// Small button of a row: "Remove", or "Keep".
 fn small_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(text).small())
+    ui.add(if text == "Remove" {
+        button(Icon::Trash, text).remove().small()
+    } else {
+        button(Icon::Check, text).small()
+    })
 }

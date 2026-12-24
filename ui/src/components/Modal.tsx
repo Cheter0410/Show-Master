@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { IconX } from "./icons";
+import { IconCheck, IconWarn, IconX } from "./icons";
 
 /** Simple modal dialog. Escape closes it (and never reaches the panic hotkey). */
 export function Modal(p: { title: ReactNode; onClose?: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; className?: string; testId?: string }) {
@@ -59,10 +59,10 @@ export function Confirm(p: { title: string; children: ReactNode; confirmLabel: s
       footer={
         <>
           <button className="btn" onClick={p.onCancel} data-autofocus>
-            {p.cancelLabel ?? "Cancel"}
+            <IconX /> {p.cancelLabel ?? "Cancel"}
           </button>
           <button className={`btn ${p.danger ? "danger" : "primary"}`} onClick={p.onConfirm} data-testid="confirm-ok">
-            {p.confirmLabel}
+            {p.danger ? <IconWarn /> : <IconCheck />} {p.confirmLabel}
           </button>
         </>
       }

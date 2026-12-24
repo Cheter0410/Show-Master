@@ -7,6 +7,7 @@
 //! ```
 
 use crate::app::App;
+use crate::btn::{button, Icon};
 use crate::model::Phase;
 use crate::theme;
 use egui::{Color32, Rect, RichText, Vec2};
@@ -38,7 +39,6 @@ fn current(app: &App) -> Option<u64> {
 }
 
 pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
-    let touch = app.screen.touch;
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 6.0, theme::REHEARSAL.gamma_multiply(0.18));
     painter.rect_stroke(
@@ -56,16 +56,14 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let h = rect.height() - 10.0;
     let cue = current(app);
     let playing = cue.is_some();
-    let btn = |ui: &mut egui::Ui, text: &str, name: &str, hint: &str, on: bool| -> bool {
-        ui.add_enabled(
-            on,
-            egui::Button::new(RichText::new(text).strong()).min_size(Vec2::new(0.0, h)),
-        )
-        .on_hover_text(hint)
-        .on_disabled_hover_text("Nothing is playing")
-        .accessible_name(name)
-        .clicked()
-    };
+    let btn =
+        |ui: &mut egui::Ui, icon: Icon, text: &str, name: &str, hint: &str, on: bool| -> bool {
+            ui.add_enabled(on, button(icon, text).quiet().height(h))
+                .on_hover_text(hint)
+                .on_disabled_hover_text("Nothing is playing")
+                .accessible_name(name)
+                .clicked()
+        };
     ui.label(
         RichText::new(" REHEARSAL ")
             .strong()
@@ -87,6 +85,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         };
         if btn(
             &mut ui,
+            if secs < 0.0 { Icon::Left } else { Icon::Right },
             text,
             &name,
             "Move the playing song; the timecode jumps with it",
@@ -98,6 +97,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     ui.separator();
     if btn(
         &mut ui,
+        Icon::Refresh,
         "Again",
         "Again",
         "Play again from where you last jumped to (a marker, -10 s …), or from the start",
@@ -107,6 +107,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     if btn(
         &mut ui,
+        Icon::Previous,
         "From start",
         "From start",
         "Play the song from its start",
@@ -117,6 +118,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     ui.separator();
     if btn(
         &mut ui,
+        Icon::Flag,
         "Set marker",
         "Set marker",
         "A marker where the song plays now (rename it later in Edit)",
@@ -135,10 +137,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         if let Some(CueKind::Audio(a)) = app.client.state.show.cue(id).map(|c| &c.kind) {
             for (i, m) in a.markers.iter().enumerate() {
                 if ui
-                    .add(
-                        egui::Button::new(RichText::new(&m.name).strong().color(theme::NEXT))
-                            .min_size(Vec2::new(0.0, h)),
-                    )
+                    .add(button(Icon::Flag, &m.name).quiet().height(h))
                     .on_hover_text("Play from this marker (with the pre-roll)")
                     .accessible_name(format!("Jump to marker {}", i + 1))
                     .clicked()
@@ -158,17 +157,18 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             .filter(|n| !n.done)
             .count();
         if ui
-            .add(egui::Button::new(format!("Notes ({open})")).min_size(Vec2::new(0.0, h)))
+            .add(
+                button(Icon::List, format!("Notes ({open})"))
+                    .quiet()
+                    .height(h),
+            )
             .on_hover_text("The rehearsal notes, to work through")
             .clicked()
         {
             app.live.notes_window = true;
         }
         if ui
-            .add(
-                egui::Button::new(RichText::new("Note…").strong())
-                    .min_size(Vec2::new(if touch { 90.0 } else { 70.0 }, h)),
-            )
+            .add(button(Icon::Edit, "Note…").quiet().height(h))
             .on_hover_text("Write down what to fix; the time, cue and position are kept with it")
             .clicked()
         {
@@ -205,11 +205,16 @@ pub fn windows(app: &mut App, ctx: &egui::Context) {
             te.request_focus();
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+                if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                     keep = false;
                 }
                 let ok = !text.trim().is_empty();
-                if (ui.add_enabled(ok, egui::Button::new("Save note")).clicked() || enter) && ok {
+                if (ui
+                    .add_enabled(ok, button(Icon::Check, "Save note").primary())
+                    .clicked()
+                    || enter)
+                    && ok
+                {
                     send = true;
                 }
             });
@@ -280,7 +285,7 @@ pub fn windows(app: &mut App, ctx: &egui::Context) {
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                             if ui
-                                .small_button("Delete")
+                                .add(button(Icon::Trash, "Delete").remove().small())
                                 .accessible_name(format!("Delete note {}", n.text))
                                 .clicked()
                             {

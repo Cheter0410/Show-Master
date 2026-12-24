@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.9.0
+
+New look
+
+- Buttons in the program and in the web pages have a symbol in a coloured block and the word beside it;
+  the same symbol always means the same thing. GO stays the largest control and the only large green area,
+  PANIC the only large red one.
+- Colours say one thing each: a green frame or row with the word NEXT is the cue standing by, blue is
+  running, amber is paused. Selected cues are neutral grey now (they were blue, like running ones); tabs,
+  sliders and chosen settings use Show Master's green.
+- Edit: "Add cue" is always there and holds every cue type; beside it are as many types as fit. Undo and
+  Redo are symbols. Setup pages have a symbol each.
+- Small windows (760×540): the NEXT card no longer cuts off its last line, the setup pages are reachable
+  without scrolling the page list. Meter names are readable in full; long ones stand upright.
+- Nothing under 12 px any more in the waveform, clocks and meters.
+
+Fixed: playback
+
+- Seeking in a paused show keeps the pause, and a song inside a group keeps its group.
+- A playlist loaded with an offset starts with the right song. A group no longer hangs when its running
+  cue is deleted.
+- Cues that start each other in an endless loop are stopped with a message instead of freezing the show.
+- PANIC also cuts cues that were already fading out.
+- Changing the audio device or its sample rate keeps playheads, show clock, master level and timecode.
+- A MIDI output that was missing or unplugged works again as soon as it is back, and PANIC reaches every
+  port that was used. Before, it stayed silent until the next pre-flight check.
+
+Fixed: shows and files
+
+- Saving and autosaving no longer hold up the show on a slow disk.
+- "Save as" and collecting media fix the file paths for Undo and Redo too, and change nothing when they fail.
+- "Move files" never deletes the only copy when the folder is reached through a link or another spelling.
+- Show packages: "Song.wav" and "song.wav" stay two files on Mac and Windows; characters Windows does not
+  allow are replaced; a damaged package leaves no half folder behind.
+- Damaged shows with double or missing ids open safely, and the message for a file that cannot be read
+  points to the backups folder.
+- Duplicated cues refer to each other instead of to the originals.
+
+Fixed: network
+
+- Backup computer: keeps its own audio device when the main sends the show.
+- Tablets reconnect when a connection attempt hangs, and forget a backup address that no longer exists.
+- OSC input survives a network error. Web pages of other sites can no longer use the local login.
+- The health answer counts cues inside groups.
+- Web program page in Rehearsal: the rehearsal bar is fully visible (it was squashed behind the panels), and
+  on phones it is one line to swipe through.
+
 ## 1.8.0
 
 - `GET /api/v1/health`: a short read-only answer for a monitor such as Pulse: version, a fingerprint of the

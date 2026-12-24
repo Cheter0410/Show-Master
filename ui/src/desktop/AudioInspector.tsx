@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchWaveform, type AudioKind, type Cue, type RoutePoint, type Show, type Waveform } from "../api";
 import { run, transport } from "../commands";
 import { Check, DbField, NumField, Row, Select, Slider, TimeField } from "../components/fields";
-import { IconPlay, IconStop } from "../components/icons";
+import { IconFolder, IconPlay, IconReset, IconStop, IconX } from "../components/icons";
 import { getApp, useApp } from "../store";
 import { DB_FLOOR, formatDb, formatDuration, formatKhz, parseDb } from "../time";
 import { FileBrowser } from "./FileBrowser";
@@ -161,7 +161,7 @@ export function AudioTab({ cue, kind }: { cue: Cue; kind: AudioKind }) {
         <span className="form-label">File</span>
         <span className="mono ellipsis audio-path" title={kind.file} data-testid="audio-file">{kind.file || "(no file)"}</span>
         <button className="btn small" onClick={() => setPick(true)} data-testid="audio-choose">
-          Choose…
+          <IconFolder /> Choose…
         </button>
         <span className="spacer" />
         <button className="btn small" data-testid="preview-play" onClick={() => void transport.startCue(cue.id)} title="Preview: start this cue without moving the playhead">
@@ -295,10 +295,10 @@ export function RoutingTab({ cue, kind, show }: { cue: Cue; kind: AudioKind; sho
     <div className="routing" data-testid="routing">
       <div className="rt-actions">
         <button className="btn small" disabled={isDefault} onClick={() => set([])} data-testid="rt-default">
-          Default
+          <IconReset /> Default
         </button>
         <button className="btn small" onClick={() => set([SILENT])} data-testid="rt-clear">
-          Clear
+          <IconX /> Clear
         </button>
         {sources === 1 ? (
           <Select

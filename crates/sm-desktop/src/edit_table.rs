@@ -4,6 +4,7 @@
 //! menu.
 
 use super::{cue_label, fields, target_text, type_label, EditState, Out};
+use crate::btn::{button, Icon};
 use crate::model::{Active, Phase, Tick, UiState};
 use crate::{theme, util};
 use egui::accesskit::Role;
@@ -546,7 +547,7 @@ fn paint_drop(
     row_h: f32,
 ) {
     let Some(drop) = drop else { return };
-    let stroke = Stroke::new(2.5, theme::RUNNING);
+    let stroke = Stroke::new(3.0, theme::NEXT);
     let painter = ui.painter();
     match drop {
         DropTarget::End => {
@@ -650,7 +651,7 @@ fn draw_row(
     let painter = ui.painter().clone();
     let v = ui.visuals();
     let bg = if selected {
-        Some(v.selection.bg_fill)
+        Some(theme::SELECTED)
     } else {
         match rs {
             RunState::Error => Some(theme::ERROR_BG),
@@ -1164,7 +1165,7 @@ fn next_tag(painter: &Painter, gutter: Rect, fill: Color32, text: Color32) {
         r.center(),
         egui::Align2::CENTER_CENTER,
         "NEXT",
-        egui::FontId::proportional(11.0),
+        egui::FontId::proportional(12.0),
         text,
     );
 }
@@ -1247,7 +1248,7 @@ fn twisty_glyph(painter: &Painter, c: Pos2, open: bool, color: Color32) {
 
 fn checkbox_glyph(painter: &Painter, r: Rect, on: bool, hovered: bool) {
     if on {
-        painter.rect_filled(r, 3.0, theme::EDIT);
+        painter.rect_filled(r, 3.0, theme::ACCENT_BG);
         let s = Stroke::new(2.0, Color32::WHITE);
         painter.line_segment(
             [
@@ -1445,11 +1446,14 @@ fn renumber_dialog(ctx: &egui::Context, st: &mut TableState, out: &mut Vec<Out>)
             .filter(|s| *s > 0.0);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
+            if ui.add(button(Icon::Close, "Cancel").quiet()).clicked() {
                 keep = false;
             }
             let ok = start.is_some() && step.is_some();
-            if ui.add_enabled(ok, egui::Button::new("Renumber")).clicked() {
+            if ui
+                .add_enabled(ok, button(Icon::Check, "Renumber").primary())
+                .clicked()
+            {
                 if let (Some(start), Some(step)) = (start, step) {
                     out.push(Out::Cmd(json!({
                         "cmd": "renumber", "cues": r.cues, "start": start, "step": step,

@@ -10,7 +10,7 @@ import { run } from "../commands";
 import { Check, DbField, DraftField, NumField, Row, Select, TcField, TextField, TimeField } from "../components/fields";
 import { allCues, cueCount, cueLabel, findCue, spotifyUri, TYPE_LABELS } from "../cues";
 import { useApp } from "../store";
-import { IconChevronDown, IconCopy, IconError, IconTrash, IconUp } from "../components/icons";
+import { IconCheck, IconChevronDown, IconCopy, IconError, IconFolder, IconPlus, IconTrash, IconUp, IconX } from "../components/icons";
 import { deleteCues, duplicateCues } from "../editing";
 import { COARSE_POINTER, loadFlag, saveFlag, useMedia } from "../platform";
 import { validateSysex } from "../time";
@@ -128,7 +128,7 @@ function TimingTab({ cue, rate }: { cue: Cue; rate: string }) {
         <TcField value={cue.tc_trigger} rate={rate} nullable width={140} testId="insp-tc" onCommit={(v) => patchCue(cue, { tc_trigger: v })} />
         {cue.tc_trigger ? (
           <button className="btn small" onClick={() => patchCue(cue, { tc_trigger: null })}>
-            Clear
+            <IconX /> Clear
           </button>
         ) : null}
       </Row>
@@ -172,13 +172,13 @@ function FadeTab({ cue, kind, show }: { cue: Cue; kind: FadeKind; show: Show }) 
               <Select value={cp.out} options={outputs.map((o, oi) => ({ value: oi, label: `${oi + 1} ${o.name}` }))} onChange={(v) => setCross(kind.crosspoints.map((x, j) => (j === i ? { ...x, out: v } : x)))} width={150} />
               <DbField value={cp.db} width={80} onCommit={(v) => setCross(kind.crosspoints.map((x, j) => (j === i ? { ...x, db: v ?? -120 } : x)))} />
               <span className="unit">dB</span>
-              <button className="btn small" onClick={() => setCross(kind.crosspoints.filter((_, j) => j !== i))} aria-label="Remove crosspoint">
-                ✕
+              <button className="btn small quiet danger icon-only" onClick={() => setCross(kind.crosspoints.filter((_, j) => j !== i))} aria-label="Remove crosspoint">
+                <IconTrash />
               </button>
             </div>
           ))}
           <button className="btn small" disabled={outputs.length === 0} onClick={() => setCross([...kind.crosspoints, { src: 0, out: 0, db: -120 }])}>
-            + Add crosspoint
+            <IconPlus /> Add crosspoint
           </button>
         </div>
       </div>
@@ -554,13 +554,13 @@ function BulkEdit({ cues }: { cues: Cue[] }) {
           <span className="unit">step</span>
           <NumField value={step} min={0.01} width={70} onCommit={setStep} />
           <button className="btn small" onClick={() => void run({ cmd: "renumber", cues: ids, start, step })}>
-            Apply
+            <IconCheck /> Apply
           </button>
         </Row>
         <Row label="Actions">
-          <button className="btn small" onClick={() => void run({ cmd: "group_cues", cues: ids })}>Group</button>
-          <button className="btn small" onClick={() => void duplicateCues(ids)}>Duplicate</button>
-          <button className="btn small danger" onClick={() => void deleteCues(ids)}>Delete</button>
+          <button className="btn small" onClick={() => void run({ cmd: "group_cues", cues: ids })}><IconFolder /> Group</button>
+          <button className="btn small" onClick={() => void duplicateCues(ids)}><IconCopy /> Duplicate</button>
+          <button className="btn small danger" onClick={() => void deleteCues(ids)}><IconTrash /> Delete</button>
         </Row>
       </div>
     </div>
