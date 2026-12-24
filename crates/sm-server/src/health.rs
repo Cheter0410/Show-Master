@@ -76,7 +76,12 @@ fn show_part(state: &Value) -> ShowPart {
         .collect();
     ShowPart {
         hash: show_hash(value),
-        cues: show.cue_lists.iter().map(|l| l.cues.len()).sum(),
+        cues: {
+            // Also those inside groups.
+            let mut n = 0;
+            show.for_each_cue(|_, _| n += 1);
+            n
+        },
         missing_files: errors
             .iter()
             .filter(|e| e.contains(": file not found: "))
@@ -153,5 +158,21 @@ mod tests {
         assert_eq!(show_hash(&a).len(), 12);
         b["settings"]["go"] = json!(2);
         assert_ne!(show_hash(&a), show_hash(&b));
+    }
+
+    #[test]
+    fn cues_in_groups_count_too() {
+        let mut show = Show::default();
+        let memo = |id| sm_core::model::Cue {
+            id,
+            ..Default::default()
+        };
+        let mut group = memo(1);
+        group.kind = sm_core::model::CueKind::Group(sm_core::model::GroupCue {
+            children: vec![memo(2), memo(3)],
+            ..Default::default()
+        });
+        show.cue_lists[0].cues.push(group);
+        assert_eq!(show_part(&json!({ "show": show })).cues, 3);
     }
 }

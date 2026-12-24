@@ -276,3 +276,105 @@ async fn standby_mutes_the_backup_and_it_takes_over_when_the_main_is_gone() {
     .await;
     assert_eq!(backup.state()["remote"]["link"]["standby"], true);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_backup_keeps_its_own_audio_interface() {
+    let (main, _) = start().await;
+    let (backup, backup_port) = start().await;
+    // The backup has another interface and runs it with another buffer.
+    let own = json!({ "cmd": "update_show", "patch": { "settings": { "audio": {
+        "device": "Backup interface", "buffer_frames": 1024 } } } });
+    cmd(&backup, own).await.unwrap();
+    cmd(
+        &backup,
+        json!({ "cmd": "set_link", "role": "backup", "key": "show-key" }),
+    )
+    .await
+    .unwrap();
+    cmd(
+        &main,
+        json!({ "cmd": "set_link", "role": "main", "peer": format!("127.0.0.1:{backup_port}"), "key": "show-key" }),
+    )
+    .await
+    .unwrap();
+    let first = main.state()["show"]["cue_lists"][0]["cues"][0]["id"].clone();
+    cmd(
+        &main,
+        json!({ "cmd": "update_cue", "cue": first, "patch": { "name": "Changed" } }),
+    )
+    .await
+    .unwrap();
+    wait("the edit on the backup", || {
+        backup.state()["show"]["cue_lists"][0]["cues"][0]["name"] == "Changed"
+    })
+    .await;
+    let audio = backup.state()["show"]["settings"]["audio"].clone();
+    assert_eq!(audio["device"], "Backup interface");
+    assert_eq!(audio["buffer_frames"], 1024);
+}
+
+/// The network stands still for longer than a second and comes back: nothing that was done on
+/// the main in the meantime is missing on the backup.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_hanging_network_the_backup_is_where_the_main_is() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let (main, _) = start().await;
+    let (backup, backup_port) = start().await;
+    // A cable between the two that can stand still.
+    let hangs = Arc::new(AtomicBool::new(false));
+    let cable = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cable_port = cable.local_addr().unwrap().port();
+    let h = hangs.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut a, _) = cable.accept().await.unwrap();
+            let h = h.clone();
+            tokio::spawn(async move {
+                while h.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                if let Ok(mut b) = tokio::net::TcpStream::connect(("127.0.0.1", backup_port)).await
+                {
+                    let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+                }
+            });
+        }
+    });
+    cmd(
+        &backup,
+        json!({ "cmd": "set_link", "role": "backup", "key": "show-key", "auto_takeover": false }),
+    )
+    .await
+    .unwrap();
+    cmd(
+        &main,
+        json!({ "cmd": "set_link", "role": "main", "peer": format!("127.0.0.1:{cable_port}"), "key": "show-key" }),
+    )
+    .await
+    .unwrap();
+    wait("in sync", || {
+        backup.state()["remote"]["link"]["connected"] == true
+            && main.state()["remote"]["link"]["connected"] == true
+    })
+    .await;
+    // Let the first full sync pass.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let before = backup.state()["playheads"].clone();
+    hangs.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    cmd(&main, json!({ "cmd": "go" })).await.unwrap();
+    cmd(&main, json!({ "cmd": "set_master", "db": -12.0 }))
+        .await
+        .unwrap();
+    cmd(&main, json!({ "cmd": "go" })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(backup.state()["playheads"], before, "the cable hangs");
+    hangs.store(false, Ordering::SeqCst);
+    // The level is no part of the sync: it only gets there with the commands themselves.
+    wait("backup where the main is", || {
+        let (m, b) = (main.state(), backup.state());
+        b["playheads"] != before && b["playheads"] == m["playheads"] && b["master_db"] == -12.0
+    })
+    .await;
+}

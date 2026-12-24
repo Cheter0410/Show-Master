@@ -101,7 +101,11 @@ fn parse_args() -> Result<Args, String> {
                 )
             }
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
-            other => args.show = Some(PathBuf::from(other)),
+            other => {
+                // Absolute: a running instance that opens it has another current folder.
+                let p = PathBuf::from(other);
+                args.show = Some(std::path::absolute(&p).unwrap_or(p));
+            }
         }
     }
     Ok(args)

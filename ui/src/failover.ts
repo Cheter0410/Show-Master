@@ -13,7 +13,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 
 /** Remember where to go (called with every state document). */
 export function noteFailover(url: string | null | undefined): void {
-  if (url) target = url.replace(/\/+$/, "");
+  target = url ? url.replace(/\/+$/, "") : null;
 }
 
 async function reachable(url: string): Promise<boolean> {

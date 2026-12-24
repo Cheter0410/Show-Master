@@ -1257,26 +1257,36 @@ impl Show {
             .unwrap_or(name)
     }
 
-    /// Give every cue with id 0 (and the lists) a fresh id; fix `next_id`.
+    /// Every list and cue gets an id of its own: missing ones, and those used twice or
+    /// impossible in a file edited by hand (the first one keeps its id).
     pub fn assign_missing_ids(&mut self) {
+        // Ids travel as JSON numbers: larger ones are not exact in a browser.
+        const MAX_ID: u64 = 1 << 53;
+        let usable = |id: u64| id != 0 && id < MAX_ID;
         let mut max = 0;
-        self.for_each_cue(|_, c| max = max.max(c.id));
+        self.for_each_cue(|_, c| max = max.max(if usable(c.id) { c.id } else { 0 }));
         for l in &self.cue_lists {
-            max = max.max(l.id);
+            max = max.max(if usable(l.id) { l.id } else { 0 });
         }
-        let mut next = self.next_id.max(max + 1);
+        let known = if self.next_id < MAX_ID {
+            self.next_id
+        } else {
+            0
+        };
+        let mut next = known.max(max + 1);
+        let mut fix = |id: &mut u64, seen: &mut std::collections::HashSet<u64>| {
+            if !usable(*id) || !seen.insert(*id) {
+                *id = next;
+                seen.insert(next);
+                next += 1;
+            }
+        };
+        let mut seen = Default::default();
         for l in &mut self.cue_lists {
-            if l.id == 0 {
-                l.id = next;
-                next += 1;
-            }
+            fix(&mut l.id, &mut seen);
         }
-        self.for_each_cue_mut(|c| {
-            if c.id == 0 {
-                c.id = next;
-                next += 1;
-            }
-        });
+        let mut seen = Default::default();
+        self.for_each_cue_mut(|c| fix(&mut c.id, &mut seen));
         self.next_id = next;
     }
 }

@@ -540,6 +540,14 @@ struct Runtime {
     last_state: Value,
     rev: u64,
     lookahead: u64,
+    /// Writes the show file and the autosave (see `saver.rs`).
+    saver: crate::saver::Saver,
+    /// What the autosave file holds.
+    autosaved: Option<Arc<Show>>,
+    /// The request just handled queued a save: its answer comes with the result.
+    save_queued: bool,
+    /// Who waits for the queued saves, in order.
+    save_replies: Vec<Option<oneshot::Sender<Result<Value, String>>>>,
 }
 
 /// Start the runtime thread. Returns the handle and the join handle.
@@ -609,6 +617,7 @@ impl Runtime {
                     (show, Some(path))
                 }
                 Err(e) => {
+                    let e = showfile::open_error(&path, &e);
                     note("error", format!("Cannot open {}: {e}", path.display()));
                     // A missing file becomes a new show at that path; a broken one is never overwritten silently.
                     let keep = !path.exists();
@@ -665,6 +674,10 @@ impl Runtime {
             last_state: Value::Null,
             rev: 0,
             lookahead: 0,
+            saver: crate::saver::Saver::new(),
+            autosaved: None,
+            save_queued: false,
+            save_replies: Vec::new(),
         };
         rt.update_lookahead();
         let status = rt.io.audio_status();
@@ -758,7 +771,10 @@ impl Runtime {
                 let mut pending = first;
                 while let Some(req) = pending {
                     let result = self.handle_request(req.command, req.role, &req.origin);
-                    if let Some(reply) = req.reply {
+                    if std::mem::take(&mut self.save_queued) {
+                        // Answered when the file is written.
+                        self.save_replies.push(req.reply);
+                    } else if let Some(reply) = req.reply {
                         let _ = reply.send(result);
                     }
                     self.state_dirty = true;
@@ -768,6 +784,7 @@ impl Runtime {
                 self.pump();
                 self.update_standby();
                 self.link_sync();
+                self.collect_saves();
             }));
             if step.is_err() {
                 self.note(
@@ -807,7 +824,12 @@ impl Runtime {
                 self.autosave();
             }
         }
+        // On the way out: whatever is being written first, then the last state.
+        self.saver.wait();
+        self.collect_saves();
         self.autosave();
+        self.saver.wait();
+        self.collect_saves();
     }
 
     /// Incoming MIDI and timecode: timecode feeds the chaser, mapped MIDI
@@ -980,12 +1002,10 @@ impl Runtime {
     fn reopen_audio(&mut self) {
         let _ = self.engine.command(Command::StopAll);
         self.pump();
-        let rate_changed = self.io.reopen_audio(&self.doc.show);
-        if rate_changed {
-            self.engine = Engine::new(self.doc.show.clone(), self.io.sample_rate());
-            self.engine.set_rehearsal(self.mode == Mode::Rehearsal);
-            self.engine.set_live(self.mode == Mode::Live);
-        }
+        self.io.reopen_audio(&self.doc.show);
+        // Playheads, show clock, master level and timecode go on where they were.
+        self.engine.audio_reopened(self.io.sample_rate());
+        self.pump();
         self.update_lookahead();
         let status = self.io.audio_status();
         self.note(
@@ -1028,7 +1048,9 @@ impl Runtime {
     fn load_document(&mut self, doc: Document) {
         let _ = self.engine.command(Command::Panic);
         self.pump();
+        let master = self.engine.snapshot().master_db;
         self.doc = doc;
+        self.autosaved = None;
         self.io
             .set_show_dir(self.doc.show_dir().map(Path::to_path_buf));
         if self
@@ -1042,6 +1064,8 @@ impl Runtime {
         // Engine time must continue from the device clock, not restart at zero.
         let now = self.io.now() + self.lookahead;
         self.engine.advance(now);
+        // The master level belongs to the room, not to the show: what is shown is what plays.
+        let _ = self.engine.command(Command::SetMaster { db: master });
         for w in self.io.configure(&self.doc.show) {
             self.note("warn", w);
         }
@@ -1049,13 +1073,59 @@ impl Runtime {
         self.mode = Mode::Edit;
     }
 
+    /// Queue an autosave when there is something new to keep. Written by the save thread: a
+    /// slow disk must not hold up the cues.
     fn autosave(&mut self) {
-        if !self.doc.dirty {
+        if !self.doc.dirty || self.saver.busy() {
             return;
         }
-        if let Some(path) = self.doc.path.clone() {
-            if let Err(e) = showfile::autosave(&self.doc.show, &path) {
-                self.note("error", format!("Autosave failed: {e}"));
+        let Some(path) = self.doc.path.clone() else {
+            return;
+        };
+        if self.autosaved.as_deref() == Some(&self.doc.show) {
+            return;
+        }
+        let show = Arc::new(self.doc.show.clone());
+        self.autosaved = Some(show.clone());
+        self.saver.submit(crate::saver::Job {
+            show,
+            path,
+            auto: true,
+        });
+    }
+
+    /// Take the results of the save thread.
+    fn collect_saves(&mut self) {
+        for (job, result) in self.saver.poll() {
+            self.state_dirty = true;
+            if job.auto {
+                if let Err(e) = result {
+                    self.autosaved = None; // try again
+                    self.note("error", format!("Autosave failed: {e}"));
+                }
+                continue;
+            }
+            let reply = match result {
+                Ok(()) => {
+                    self.autosaved = None; // saving removed the file
+                    if self.doc.path.as_ref() == Some(&job.path) {
+                        // Edits made meanwhile are still unsaved.
+                        self.doc.dirty = self.doc.show != *job.show;
+                        self.recovery = None;
+                    }
+                    self.note("info", format!("Saved {}", job.path.display()));
+                    Ok(json!({ "path": job.path, "media": null }))
+                }
+                Err(e) => {
+                    self.note("error", format!("Saving failed: {e}"));
+                    Err(e)
+                }
+            };
+            if self.save_replies.is_empty() {
+                continue;
+            }
+            if let Some(tx) = self.save_replies.remove(0) {
+                let _ = tx.send(reply);
             }
         }
     }
@@ -1185,8 +1255,14 @@ impl Runtime {
                 _ => Err("only transport commands are mirrored".into()),
             },
             Some("sync") => {
-                let show: Show =
+                let mut show: Show =
                     serde_json::from_value(msg["show"].clone()).map_err(|e| e.to_string())?;
+                // The audio interface belongs to this computer. Taking over the main's would
+                // reopen the output (all cues stop) whenever the main sends an edit.
+                show.settings.audio = sm_core::model::AudioSettings {
+                    channels: show.settings.audio.channels,
+                    ..self.doc.show.settings.audio.clone()
+                };
                 if show != self.doc.show {
                     self.doc.show = show;
                     self.doc.dirty = true;
@@ -1342,7 +1418,7 @@ impl Runtime {
             SysCommand::OpenShow { path, force } => {
                 self.guard_structure(force)?;
                 let path = PathBuf::from(path);
-                let show = showfile::load(&path).map_err(|e| e.to_string())?;
+                let show = showfile::load(&path).map_err(|e| showfile::open_error(&path, &e))?;
                 self.recovery = showfile::recoverable(&path);
                 self.load_document(Document::new(show, Some(path.clone())));
                 self.note("info", format!("Opened {}", path.display()));
@@ -1363,6 +1439,19 @@ impl Runtime {
                     return Err("live_mode".into());
                 }
                 let given = path.filter(|p| !p.is_empty());
+                if given.is_none() && move_media.is_none() {
+                    // Plain "save", also during the show: written on a thread of its own.
+                    let path = self.doc.path.clone().ok_or("path_required")?;
+                    self.saver.submit(crate::saver::Job {
+                        show: Arc::new(self.doc.show.clone()),
+                        path,
+                        auto: false,
+                    });
+                    self.save_queued = true;
+                    return Ok(Value::Null);
+                }
+                self.saver.wait();
+                self.collect_saves();
                 let fresh = given.is_some();
                 let mut path = match given {
                     Some(p) => {
@@ -1393,6 +1482,7 @@ impl Runtime {
                             .map_err(|e| format!("{}: {e}", dir.display()))?;
                     }
                 }
+                let before = self.doc.show.name.clone();
                 // A show still called "Untitled Show" takes the file's name.
                 if fresh
                     && (self.doc.show.name.trim().is_empty()
@@ -1403,19 +1493,11 @@ impl Runtime {
                 // Saving to a new location: media paths stay valid by making them absolute first.
                 let old_dir = self.doc.show_dir().map(Path::to_path_buf);
                 let new_dir = path.parent().map(Path::to_path_buf);
-                if old_dir != new_dir {
-                    self.doc.show.for_each_cue_mut(|c| {
-                        if let sm_core::model::CueKind::Audio(a) = &mut c.kind {
-                            if !a.file.is_empty() {
-                                let abs = showfile::resolve_media(old_dir.as_deref(), &a.file);
-                                a.file = showfile::relativize_media(new_dir.as_deref(), &abs);
-                            }
-                        }
-                    });
-                }
+                self.doc
+                    .every_version(|s| rebase_media(s, old_dir.as_deref(), new_dir.as_deref()));
                 let mut gathered = json!(null);
                 if let (Some(mv), Some(dir)) = (move_media, new_dir.as_deref()) {
-                    let (n, errors) = showfile::gather_media(&mut self.doc.show, dir, mv);
+                    let (n, errors) = self.gather(dir, mv);
                     for e in &errors {
                         self.note("error", format!("Media: {e}"));
                     }
@@ -1429,9 +1511,17 @@ impl Runtime {
                     );
                     gathered = json!({ "files": n, "errors": errors, "moved": mv });
                 }
-                showfile::save(&self.doc.show, &path).map_err(|e| e.to_string())?;
+                if let Err(e) = showfile::save(&self.doc.show, &path) {
+                    // Nothing was saved: the show stays where it was, with paths that fit there.
+                    self.doc
+                        .every_version(|s| rebase_media(s, new_dir.as_deref(), old_dir.as_deref()));
+                    self.doc.show.name = before;
+                    self.engine.set_show(self.doc.show.clone());
+                    return Err(e.to_string());
+                }
                 self.doc.path = Some(path.clone());
                 self.doc.dirty = false;
+                self.autosaved = None;
                 self.recovery = None;
                 self.io.set_show_dir(new_dir);
                 self.engine.set_show(self.doc.show.clone());
@@ -1447,7 +1537,7 @@ impl Runtime {
                     .show_dir()
                     .map(Path::to_path_buf)
                     .ok_or("save the show first")?;
-                let (copied, errors) = showfile::collect_media(&mut self.doc.show, &dir);
+                let (copied, errors) = self.gather(&dir, false);
                 self.doc.dirty = true;
                 self.engine.set_show(self.doc.show.clone());
                 for e in &errors {
@@ -1585,7 +1675,7 @@ impl Runtime {
                 Ok(Value::Null)
             }
             SysCommand::SetNotes { text } => {
-                self.doc.touch(|s| s.notes = text);
+                self.doc.touch(|s| s.notes.clone_from(&text));
                 Ok(Value::Null)
             }
             SysCommand::CheckUpdate => {
@@ -1637,6 +1727,36 @@ impl Runtime {
                 Ok(Value::Null)
             }
         }
+    }
+
+    /// Bring the media into `dir`/media. The undo history follows moved files, or undoing an
+    /// earlier edit would bring back paths where nothing is any more.
+    fn gather(&mut self, dir: &Path, move_files: bool) -> (usize, Vec<String>) {
+        let files = |show: &Show| {
+            let mut v = Vec::new();
+            show.for_each_cue(|_, c| {
+                if let sm_core::model::CueKind::Audio(a) = &c.kind {
+                    v.push(a.file.clone());
+                }
+            });
+            v
+        };
+        let before = files(&self.doc.show);
+        let result = showfile::gather_media(&mut self.doc.show, dir, move_files);
+        if move_files {
+            let moved: std::collections::HashMap<String, String> =
+                before.into_iter().zip(files(&self.doc.show)).collect();
+            self.doc.every_version(|s| {
+                s.for_each_cue_mut(|c| {
+                    if let sm_core::model::CueKind::Audio(a) = &mut c.kind {
+                        if let Some(new) = moved.get(&a.file) {
+                            a.file = new.clone();
+                        }
+                    }
+                })
+            });
+        }
+        result
     }
 
     /// A rehearsal note: now, the audio cue playing (or the cue standing
@@ -1840,6 +1960,21 @@ impl Runtime {
         }
         let _ = self.handle.events.send(Outbound::Tick(tick_text));
     }
+}
+
+/// Media paths that were relative to `old` (or absolute), for a show file in `new`.
+fn rebase_media(show: &mut Show, old: Option<&Path>, new: Option<&Path>) {
+    if old == new {
+        return;
+    }
+    show.for_each_cue_mut(|c| {
+        if let sm_core::model::CueKind::Audio(a) = &mut c.kind {
+            if !a.file.is_empty() {
+                let abs = showfile::resolve_media(old, &a.file);
+                a.file = showfile::relativize_media(new, &abs);
+            }
+        }
+    });
 }
 
 /// `secs` as "m:ss.s", rounded to a tenth (59.96 s is "1:00.0").

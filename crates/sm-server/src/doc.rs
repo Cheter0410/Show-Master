@@ -326,15 +326,6 @@ fn retarget(cue: &mut Cue, f: &dyn Fn(Option<CueId>) -> Option<CueId>) {
     }
 }
 
-fn reassign_ids(cue: &mut Cue, show: &mut Show) {
-    cue.id = show.alloc_id();
-    if let CueKind::Group(g) = &mut cue.kind {
-        for c in &mut g.children {
-            reassign_ids(c, show);
-        }
-    }
-}
-
 impl Document {
     pub fn new(show: Show, path: Option<PathBuf>) -> Self {
         Self {
@@ -367,10 +358,18 @@ impl Document {
         }
     }
 
-    /// Change the show outside the undo history (runtime arm/disarm, notes).
-    pub fn touch(&mut self, f: impl FnOnce(&mut Show)) {
-        f(&mut self.show);
+    /// Change the show outside the undo history (runtime arm/disarm, notes). The steps of
+    /// the history get the change too: undoing an edit must not take back the notes written
+    /// or the cues disarmed since.
+    pub fn touch(&mut self, f: impl Fn(&mut Show)) {
+        self.every_version(f);
         self.dirty = true;
+    }
+
+    /// The show and every step of its undo history (e.g. when media files move).
+    pub fn every_version(&mut self, mut f: impl FnMut(&mut Show)) {
+        f(&mut self.show);
+        self.undo.iter_mut().chain(&mut self.redo).for_each(f);
     }
 
     /// Apply an edit. On success the previous state is pushed on the undo stack.
@@ -651,6 +650,7 @@ impl Document {
             }
             EditCommand::DuplicateCues { cues } => {
                 let mut new_ids = Vec::new();
+                let mut map = std::collections::HashMap::new();
                 for id in cues {
                     let Some((list, parent, index)) = locate(&self.show, id) else {
                         continue;
@@ -658,13 +658,21 @@ impl Document {
                     let Some(mut copy) = self.show.cue(id).cloned() else {
                         continue;
                     };
-                    reassign_ids(&mut copy, &mut self.show);
+                    reassign_ids_mapped(&mut copy, &mut self.show, &mut map);
                     copy.number = String::new();
                     new_ids.push(copy.id);
                     // Insert after the last copy made from this position so order is kept.
                     if let Some(c) = container_mut(&mut self.show, list, parent) {
                         let at = (index + 1).min(c.len());
                         c.insert(at, copy);
+                    }
+                }
+                // A copied fade or control cue whose target was copied with it works on that
+                // copy (as when pasting); any other target stays.
+                let follow = |t: Option<CueId>| t.map(|t| map.get(&t).copied().unwrap_or(t));
+                for id in &new_ids {
+                    if let Some(c) = self.show.cue_mut(*id) {
+                        retarget(c, &follow);
                     }
                 }
                 Ok(json!({ "cues": new_ids }))
@@ -1389,5 +1397,50 @@ mod tests {
             CueKind::Audio(x) => assert_eq!(x.gain_db, 0.0),
             _ => panic!(),
         }
+    }
+
+    #[test]
+    fn undo_keeps_notes_and_arming_made_after_the_edit() {
+        let mut doc = Document::default();
+        let a = add(&mut doc, "memo", None, None);
+        add(&mut doc, "memo", None, None);
+        doc.touch(|s| s.notes = "Interval 20 min".into());
+        doc.touch(|s| {
+            if let Some(c) = s.cue_mut(a) {
+                c.armed = false;
+            }
+        });
+        doc.apply(EditCommand::Undo, &NoProbe).unwrap();
+        assert_eq!(order(&doc), vec![a]);
+        assert_eq!(doc.show.notes, "Interval 20 min");
+        assert!(!doc.show.cue(a).unwrap().armed);
+        doc.apply(EditCommand::Redo, &NoProbe).unwrap();
+        assert!(!doc.show.cue(a).unwrap().armed);
+    }
+
+    #[test]
+    fn a_duplicated_group_works_on_its_own_copies() {
+        let mut doc = Document::default();
+        let outside = add(&mut doc, "audio", None, None);
+        let g = add(&mut doc, "group", None, None);
+        let song = add(&mut doc, "audio", None, Some(g));
+        let fade = add(&mut doc, "fade", Some(song), Some(g));
+        let stop = add(&mut doc, "control", None, Some(g));
+        for (cue, target) in [(fade, song), (stop, outside)] {
+            let patch = json!({ "kind": { "target": target } });
+            doc.apply(EditCommand::UpdateCue { cue, patch }, &NoProbe)
+                .unwrap();
+        }
+        let r = doc
+            .apply(EditCommand::DuplicateCues { cues: vec![g] }, &NoProbe)
+            .unwrap();
+        let copy = doc.show.cue(r["cues"][0].as_u64().unwrap()).unwrap();
+        let kids = copy.children();
+        assert_ne!(kids[0].id, song);
+        assert!(matches!(&kids[1].kind, CueKind::Fade(f) if f.target == Some(kids[0].id)));
+        assert!(matches!(&kids[2].kind, CueKind::Control(c) if c.target == Some(outside)));
+        assert!(
+            matches!(&doc.show.cue(fade).unwrap().kind, CueKind::Fade(f) if f.target == Some(song))
+        );
     }
 }

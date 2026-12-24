@@ -149,7 +149,20 @@ fn pin_eq(a: &str, b: &str) -> bool {
             == 0
 }
 
-fn role_for(app: &AppState, addr: &SocketAddr, token: Option<&str>) -> Option<Role> {
+/// A page of another web site, open in a browser on the show computer, tries to use this
+/// computer's trust (browsers say so in this header; other clients do not send it).
+fn foreign_page(headers: &HeaderMap) -> bool {
+    headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"))
+}
+
+fn role_for(
+    app: &AppState,
+    addr: &SocketAddr,
+    headers: &HeaderMap,
+    token: Option<&str>,
+) -> Option<Role> {
     if let Some(token) = token.filter(|t| !t.is_empty()) {
         if token == app.admin_token {
             return Some(Role::Admin);
@@ -182,7 +195,7 @@ fn role_for(app: &AppState, addr: &SocketAddr, token: Option<&str>) -> Option<Ro
             .and_then(|p| p.role_of(token));
     }
     // The machine running the show is trusted: its own UI needs no login.
-    addr.ip().is_loopback().then_some(Role::Admin)
+    (addr.ip().is_loopback() && !foreign_page(headers)).then_some(Role::Admin)
 }
 
 fn token_of<'a>(query: &'a HashMap<String, String>, headers: &'a HeaderMap) -> Option<&'a str> {
@@ -212,13 +225,13 @@ async fn session(
     let view_needs_pin = !view_pin.is_empty();
     // A client that already holds a valid token gets it confirmed.
     if let Some(token) = token_of(&q, &headers).filter(|t| !t.is_empty()) {
-        if let Some(role) = role_for(&app, &addr, Some(token)) {
+        if let Some(role) = role_for(&app, &addr, &headers, Some(token)) {
             return Json(
                 json!({ "role": role, "token": token, "view_needs_pin": view_needs_pin, "version": VERSION }),
             );
         }
     }
-    if addr.ip().is_loopback() {
+    if addr.ip().is_loopback() && !foreign_page(&headers) {
         Json(
             json!({ "role": "admin", "token": app.admin_token, "view_needs_pin": view_needs_pin, "version": VERSION }),
         )
@@ -292,7 +305,7 @@ async fn api_state(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(role) = role_for(&app, &addr, token_of(&q, &headers)) else {
+    let Some(role) = role_for(&app, &addr, &headers, token_of(&q, &headers)) else {
         return deny();
     };
     let mut state = app.handle.state();
@@ -330,7 +343,7 @@ async fn api_command(
     headers: HeaderMap,
     Json(cmd): Json<Value>,
 ) -> Response {
-    let Some(role) = role_for(&app, &addr, token_of(&q, &headers)) else {
+    let Some(role) = role_for(&app, &addr, &headers, token_of(&q, &headers)) else {
         return deny();
     };
     run_command(&app, role, &format!("http {}", addr.ip()), cmd).await
@@ -345,7 +358,7 @@ async fn api_cmd(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(role) = role_for(&app, &addr, token_of(&q, &headers)) else {
+    let Some(role) = role_for(&app, &addr, &headers, token_of(&q, &headers)) else {
         return deny();
     };
     let mut cmd = Map::new();
@@ -395,7 +408,7 @@ async fn api_fs(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if role_for(&app, &addr, token_of(&q, &headers)) != Some(Role::Admin) {
+    if role_for(&app, &addr, &headers, token_of(&q, &headers)) != Some(Role::Admin) {
         return deny();
     }
     let dir = match q.get("path").filter(|p| !p.is_empty()) {
@@ -445,7 +458,7 @@ async fn api_waveform(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if role_for(&app, &addr, token_of(&q, &headers)) != Some(Role::Admin) {
+    if role_for(&app, &addr, &headers, token_of(&q, &headers)) != Some(Role::Admin) {
         return deny();
     }
     let Some(file) = q.get("file").filter(|f| !f.is_empty()).cloned() else {
@@ -524,7 +537,7 @@ fn cuesheet(
     headers: &HeaderMap,
     pdf: bool,
 ) -> Response {
-    if role_for(app, addr, token_of(q, headers)).is_none() {
+    if role_for(app, addr, headers, token_of(q, headers)).is_none() {
         return deny();
     }
     let state = app.handle.state();
@@ -583,7 +596,7 @@ async fn api_qr(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if role_for(&app, &addr, token_of(&q, &headers)) != Some(Role::Admin) {
+    if role_for(&app, &addr, &headers, token_of(&q, &headers)) != Some(Role::Admin) {
         return deny();
     }
     let state = app.handle.state();
@@ -626,7 +639,7 @@ async fn api_diagnostics(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if role_for(&app, &addr, token_of(&q, &headers)) != Some(Role::Admin) {
+    if role_for(&app, &addr, &headers, token_of(&q, &headers)) != Some(Role::Admin) {
         return deny();
     }
     let out = app.handle.diagnostics();
@@ -694,7 +707,7 @@ async fn ws_upgrade(
     ws: WebSocketUpgrade,
 ) -> Response {
     let token = token_of(&q, &headers).map(str::to_string);
-    let Some(role) = role_for(&app, &addr, token.as_deref()) else {
+    let Some(role) = role_for(&app, &addr, &headers, token.as_deref()) else {
         return deny();
     };
     let agent = headers

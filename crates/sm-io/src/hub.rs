@@ -67,6 +67,9 @@ pub struct Io {
     /// Voices that have been started (stop-all only touches these, so the
     /// pre-opened standby voices stay ready for the next GO).
     started: std::collections::HashSet<VoiceId>,
+    /// Voices fading out after a stop, and when the fade ends (stream frames): PANIC cuts
+    /// these too.
+    stopping: Vec<(sm_audio::VoiceId, u64)>,
     show_dir: Option<PathBuf>,
     underruns_before: u64,
     /// MIDI input, MTC and LTC input.
@@ -151,6 +154,7 @@ impl Io {
             late_starts: Vec::new(),
             generation: 0,
             started: Default::default(),
+            stopping: Vec::new(),
             show_dir,
             underruns_before: 0,
             inputs,
@@ -262,22 +266,25 @@ impl Io {
     }
 
     /// Close and reopen the audio stream. All voices are lost; the caller
-    /// must reset the engine's running cues first. Returns true when the
-    /// sample rate changed (the engine must then be rebuilt).
-    pub fn reopen_audio(&mut self, show: &Show) -> bool {
+    /// must stop the engine's running cues first and call
+    /// `Engine::audio_reopened` with the new sample rate afterwards.
+    pub fn reopen_audio(&mut self, show: &Show) {
         let old_sr = self.sample_rate();
         self.base = self.now();
         self.voices.clear();
         self.started.clear();
+        self.stopping.clear();
         self.opening.clear();
         self.generation += 1;
         self.audio = AudioSystem::open(&show.settings.audio);
         self.audio_settings = show.settings.audio.clone();
         let sr = self.sample_rate();
         if sr != old_sr {
-            self.base = 0;
+            // Engine time goes on, counted in the new rate (see `Engine::audio_reopened`).
+            self.base = (u128::from(self.base) * u128::from(sr) / u128::from(old_sr.max(1))) as u64;
         }
         self.clock = ClockMap::new(sr);
+        self.heard = ClockMap::new(sr);
         self.mtc = MtcGenerator::new(sr);
         self.underruns_before = 0;
         self.configure(show);
@@ -292,7 +299,6 @@ impl Io {
         } else {
             std::time::Duration::from_secs(5)
         };
-        sr != old_sr
     }
 
     pub fn audio_status(&self) -> AudioStatus {
@@ -481,11 +487,14 @@ impl Io {
                     curve: c,
                     hard,
                 } => match self.voices.remove(&voice) {
-                    Some(v) => self
-                        .audio
-                        .controller
-                        .stop(v, self.local(at), fade_frames, curve(c), hard)
-                        .map_err(|e| e.to_string()),
+                    Some(v) => {
+                        let at = self.local(at);
+                        self.stopping.push((v, at + fade_frames));
+                        self.audio
+                            .controller
+                            .stop(v, at, fade_frames, curve(c), hard)
+                            .map_err(|e| e.to_string())
+                    }
                     None => Ok(()),
                 },
                 Action::PauseVoice { voice, at } => match self.voices.get(&voice) {
@@ -530,11 +539,26 @@ impl Io {
                 } => {
                     let at = self.local(at);
                     let mut result = Ok(());
+                    // Already fading out: only ever faster, never longer.
+                    for (v, end) in &mut self.stopping {
+                        if hard || at + fade_frames < *end {
+                            *end = at + fade_frames;
+                            // An error only means that it has just ended by itself.
+                            let _ = self.audio.controller.stop(
+                                *v,
+                                at,
+                                fade_frames,
+                                FadeCurve::EqualPower,
+                                hard,
+                            );
+                        }
+                    }
                     for id in std::mem::take(&mut self.started) {
                         if let Some(p) = self.opening.get_mut(&id) {
                             p.cancelled = true;
                         }
                         if let Some(v) = self.voices.remove(&id) {
+                            self.stopping.push((v, at + fade_frames));
                             if let Err(e) = self.audio.controller.stop(
                                 v,
                                 at,
@@ -615,6 +639,7 @@ impl Io {
         for ev in self.audio.controller.poll_events() {
             match ev {
                 sm_audio::AudioEvent::VoiceEnded { voice } => {
+                    self.stopping.retain(|(v, _)| *v != voice);
                     self.voices.retain(|_, v| *v != voice);
                     let voices = &self.voices;
                     self.started.retain(|id| voices.contains_key(id));

@@ -169,12 +169,26 @@ pub fn to_command(addr: &str, args: &[Value]) -> Option<Value> {
 /// Blocking receive loop; run on its own thread.
 pub fn listen(socket: UdpSocket, handle: Handle) {
     let mut buf = [0u8; 2048];
+    let mut failed = 0;
     loop {
         let (n, from) = match socket.recv_from(&mut buf) {
-            Ok(x) => x,
+            Ok(x) => {
+                failed = 0;
+                x
+            }
+            // One bad packet (Windows reports oversized ones as an error) or a short network
+            // hiccup must not end the remote control for the rest of the show.
             Err(e) => {
-                tracing::warn!("OSC socket closed: {e}");
-                return;
+                failed += 1;
+                if failed == 1 {
+                    tracing::warn!("OSC receive: {e}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(if failed < 10 {
+                    5
+                } else {
+                    500
+                }));
+                continue;
             }
         };
         let Some((addr, args)) = buf.get(..n).and_then(decode) else {

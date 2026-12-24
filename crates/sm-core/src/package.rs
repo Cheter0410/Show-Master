@@ -7,9 +7,9 @@
 
 use crate::model::{CueKind, Show};
 use crate::showfile::{self, resolve_media};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -35,6 +35,8 @@ pub fn export(show: &Show, show_dir: Option<&Path>, out: &Path) -> Result<Export
     let mut show = show.clone();
     let mut names: HashMap<PathBuf, String> = HashMap::new();
     let mut used: HashMap<String, PathBuf> = HashMap::new();
+    // The same names in lower case: "Song.wav" and "song.wav" are one file on Mac and Windows.
+    let mut taken: HashSet<String> = HashSet::new();
     let mut missing = Vec::new();
     // Decide the name inside the package for every distinct source file.
     show.for_each_cue_mut(|cue| {
@@ -54,10 +56,11 @@ pub fn export(show: &Show, show_dir: Option<&Path>, out: &Path) -> Result<Export
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("media")
-                .to_string();
+                // Not allowed in file names on Windows.
+                .replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "-");
             let mut name = base.clone();
             let mut i = 2;
-            while used.get(&name).is_some_and(|p| *p != src) {
+            while !taken.insert(name.to_lowercase()) {
                 name = format!("{i}-{base}");
                 i += 1;
             }
@@ -130,6 +133,19 @@ pub fn import(package: &Path, dest_parent: &Path) -> Result<PathBuf, String> {
         i += 1;
     }
     fs::create_dir_all(&dir).map_err(err)?;
+    let result = unpack(&mut zip, &dir, &stem);
+    if result.is_err() {
+        // The folder is new and only holds half a show: do not leave it behind.
+        let _ = fs::remove_dir_all(&dir);
+    }
+    result
+}
+
+fn unpack<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    dir: &Path,
+    stem: &str,
+) -> Result<PathBuf, String> {
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(err)?;
         // Never write outside the target folder (`../` in a crafted archive).
@@ -221,6 +237,58 @@ mod tests {
             import(&pkg, &dest).unwrap(),
             dest.join("Gala 2").join("Gala.smshow")
         );
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case_stay_two_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut show = Show::default();
+        for (folder, name, data) in [
+            ("one", "Song.wav", "AAAA"),
+            ("two", "song.wav", "BBBB"),
+            ("two", "2-song.wav", "CCCC"),
+        ] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+            fs::write(dir.path().join(folder).join(name), data).unwrap();
+            let id = show.alloc_id();
+            show.cue_lists[0].cues.push(Cue {
+                id,
+                kind: CueKind::Audio(AudioCue {
+                    file: format!("{folder}/{name}"),
+                    ..AudioCue::default()
+                }),
+                ..Cue::default()
+            });
+        }
+        let pkg = dir.path().join("Gala.smpack");
+        assert_eq!(export(&show, Some(dir.path()), &pkg).unwrap().files, 3);
+        let path = import(&pkg, &dir.path().join("in")).unwrap();
+        let loaded = showfile::load(&path).unwrap();
+        let data: Vec<String> = loaded.cue_lists[0]
+            .cues
+            .iter()
+            .map(|c| match &c.kind {
+                CueKind::Audio(a) => {
+                    fs::read_to_string(path.parent().unwrap().join(&a.file)).unwrap()
+                }
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(data, ["AAAA", "BBBB", "CCCC"]);
+    }
+
+    #[test]
+    fn a_damaged_package_leaves_no_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir.path().join("Bad.smpack");
+        let mut z = ZipWriter::new(File::create(&pkg).unwrap());
+        z.start_file(SHOW_ENTRY, SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"{ this is no show").unwrap();
+        z.finish().unwrap();
+        let dest = dir.path().join("in");
+        assert!(import(&pkg, &dest).is_err());
+        assert!(!dest.join("Bad").exists());
     }
 
     #[test]

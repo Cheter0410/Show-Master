@@ -789,11 +789,61 @@ impl Engine {
         self.last_jumped = Some(cue);
     }
 
-    /// Restart a playing cue at action offset `time` (seconds).
-    fn seek_running(&mut self, cue: CueId, time: f64, t: u64) {
-        self.stop_cue(cue, t, self.fr(0.01));
+    /// Restart a playing cue at action offset `time` (seconds). It stays what it was: a child
+    /// of its group, and paused if it was paused (`keep_paused`).
+    fn seek_running(&mut self, cue: CueId, time: f64, t: u64, keep_paused: bool) {
+        let Some((id, parent, paused)) = self
+            .insts
+            .iter()
+            .find(|i| i.cue == cue && i.started)
+            .map(|i| (i.id, i.parent, i.paused))
+        else {
+            return;
+        };
+        // The group must not hear of this stop: a playlist would start its next cue.
+        self.stop_inst(id, t, self.fr(0.01), false, false);
         self.load_cue(cue, time.max(0.0), t);
-        self.trigger(cue, t, Trig::default());
+        let trig = Trig {
+            parent,
+            ..Trig::default()
+        };
+        let Some(new) = self.trigger(cue, t, trig) else {
+            if let Some(p) = parent {
+                self.child_done(p, t);
+            }
+            return;
+        };
+        if paused && keep_paused {
+            self.start_paused(new, t);
+        } else if self.paused_all && !self.insts.iter().any(|i| i.paused) {
+            self.paused_all = false;
+        }
+    }
+
+    /// Start instance `id` and hold it at its first sample.
+    fn start_paused(&mut self, id: u64, t: u64) {
+        self.process_due(t);
+        let Some(ix) = self.idx(id) else { return };
+        // Starts from silence, so nothing is heard before the pause takes hold.
+        let (voice, fade) = (self.insts[ix].voice, self.fr(0.1));
+        for a in self.actions.iter_mut().rev() {
+            if let Action::StartVoice {
+                voice: v,
+                fade_in_frames,
+                ..
+            } = a
+            {
+                if Some(*v) == voice {
+                    *fade_in_frames = (*fade_in_frames).max(fade);
+                    break;
+                }
+            }
+        }
+        self.pause_inst(id, t, true);
+        if self.paused_all && self.pause_takes_tc() && self.tc.running {
+            self.tc_action(&TcAction::Pause, t);
+            self.tc_paused_by_transport = true;
+        }
     }
 
     /// The audio cue the rehearsal controls act on: the one started last
@@ -842,6 +892,12 @@ impl Engine {
         // Level and routing of running audio cues follow edits (gain knob,
         // routing matrix) with a short ramp instead of waiting for the next start.
         let before = self.running_mix();
+        // A cue that was changed (another file, another target) gets a new chance: its old
+        // error says nothing about it any more.
+        let old = &self.show;
+        self.errors.retain(
+            |c, _| matches!((old.cue(*c), show.cue(*c)), (Some(a), Some(b)) if a.kind == b.kind),
+        );
         self.show = show;
         let after = self.running_mix();
         let ramp = self.fr(0.03);
@@ -872,10 +928,15 @@ impl Engine {
             .insts
             .iter()
             .filter(|i| self.show.cue(i.cue).is_none())
-            .map(|i| i.id)
+            .map(|i| (i.parent.is_some(), i.id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|(_, id)| id)
             .collect();
+        // Groups first: with the group its children go. A child deleted out of a group that
+        // stays is done for the group, or the group would wait for it forever.
         for id in gone {
-            self.stop_inst(id, t, 0, false, false);
+            self.stop_inst(id, t, 0, false, true);
         }
         let mut heads = HashMap::new();
         for l in &self.show.cue_lists {
@@ -889,7 +950,6 @@ impl Engine {
         }
         self.playheads = heads;
         self.loaded.retain(|c, _| self.show.cue(*c).is_some());
-        self.errors.retain(|c, _| self.show.cue(*c).is_some());
         if self.tc.rate != self.show.timecode.rate && !self.tc.running {
             self.tc = TcTransport::stopped(self.show.timecode.rate);
             self.tc.anchor_frame = self.show.timecode.start.to_frame_number(self.tc.rate);
@@ -905,6 +965,38 @@ impl Engine {
         self.refresh_standby();
     }
 
+    /// The audio stream was closed and opened again, now running at `sample_rate`: the mixer
+    /// has forgotten every voice, the master level and the timecode. Position in the show,
+    /// clocks and levels stay; stop the running cues first.
+    pub fn audio_reopened(&mut self, sample_rate: u32) {
+        let new = sample_rate.max(1);
+        if new != self.sr {
+            let (n, o) = (u128::from(new), u128::from(self.sr));
+            let scale = |f: &mut u64| *f = (u128::from(*f) * n / o) as u64;
+            scale(&mut self.now);
+            scale(&mut self.tc.anchor_sample);
+            self.last_go.iter_mut().for_each(scale);
+            self.show_start.iter_mut().for_each(scale);
+            self.loaded.values_mut().for_each(scale);
+            self.last_jump.values_mut().for_each(scale);
+            self.sr = new;
+            // The follower of external timecode counts in samples: a new one locks again.
+            self.chase_key = None;
+            self.chase = None;
+            self.configure_chase(self.now);
+        }
+        // The pre-opened voices are gone with the old stream: open them again, or the next
+        // GO would start one that does not exist.
+        self.standby.clear();
+        self.standby_dirty = true;
+        self.refresh_standby();
+        self.actions.push(Action::MasterGain {
+            gain: db_to_lin(self.master_db),
+            ramp_frames: 0,
+        });
+        self.actions.push(Action::Timecode(self.tc));
+    }
+
     pub fn drain_actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.actions)
     }
@@ -914,8 +1006,9 @@ impl Engine {
     }
 
     fn fr(&self, secs: f64) -> u64 {
-        if secs.is_finite() && secs > 0.0 {
-            (secs * f64::from(self.sr)).round() as u64
+        // No time in a show is longer than some years; sums of these cannot overflow.
+        if secs > 0.0 {
+            (secs.min(1.0e8) * f64::from(self.sr)).round() as u64
         } else {
             0
         }
@@ -984,7 +1077,8 @@ impl Engine {
 
     fn process_due(&mut self, until: u64) {
         // Bounded so a pathological show (zero-length follow loop) cannot hang the engine.
-        for _ in 0..100_000 {
+        let first_new = self.next_inst;
+        for _ in 0..10_000 {
             let Some((t, ev, id)) = self.next_due() else {
                 return;
             };
@@ -1002,9 +1096,20 @@ impl Engine {
         self.emit(
             until,
             EventKind::Info {
-                message: "engine event limit reached - check for cue loops".into(),
+                message: "cues start each other in an endless loop without any time passing - stopped them"
+                    .into(),
             },
         );
+        // End the loop (only cues it started just now), or it would eat every further tick.
+        let runaway: Vec<u64> = self
+            .insts
+            .iter()
+            .filter(|i| i.id >= first_new && i.due().is_some_and(|(t, _)| t <= until))
+            .map(|i| i.id)
+            .collect();
+        for id in runaway {
+            self.stop_inst(id, until, 0, false, false);
+        }
     }
 
     fn idx(&self, id: u64) -> Option<usize> {
@@ -2057,16 +2162,35 @@ impl Engine {
                         vec![children[pick]]
                     }
                 };
+                // A playlist entered later on (timecode chase, load to time): the cue that
+                // would be playing by then, not the first one.
+                let (mut at, mut offset) = (0, offset);
+                if g.mode == GroupMode::Playlist {
+                    while at + 1 < order.len() {
+                        let Some(len) =
+                            order.get(at).and_then(|c| self.show.cue(*c)).and_then(|c| {
+                                Some(self.fr(c.pre_wait) + self.fr(c.action_duration()?))
+                            })
+                        else {
+                            break;
+                        };
+                        if offset == 0 || offset < len {
+                            break;
+                        }
+                        offset -= len;
+                        at += 1;
+                    }
+                }
                 let first: Vec<CueId> = match g.mode {
                     GroupMode::Parallel => order.clone(),
-                    _ => order.first().copied().into_iter().collect(),
+                    _ => order.get(at).copied().into_iter().collect(),
                 };
                 let i = &mut self.insts[ix];
                 i.dur = None;
                 i.group = Some(GroupRt {
                     mode: g.mode,
                     order,
-                    idx: 0,
+                    idx: at,
                     live: first.len(),
                 });
                 for child in first {
@@ -3124,13 +3248,10 @@ impl Engine {
                 self.need_cue(cue)?;
                 self.no_jumps_in_live()?;
                 self.remember_jump(cue, time);
-                let running = self.insts.iter().any(|i| i.cue == cue && i.started);
-                if running {
-                    self.stop_cue(cue, t, self.fr(0.01));
-                }
-                self.load_cue(cue, time.max(0.0), t);
-                if running {
-                    self.trigger(cue, t, Trig::default());
+                if self.insts.iter().any(|i| i.cue == cue && i.started) {
+                    self.seek_running(cue, time, t, true);
+                } else {
+                    self.load_cue(cue, time.max(0.0), t);
                 }
                 Ok(())
             }
@@ -3144,14 +3265,12 @@ impl Engine {
                 let time =
                     (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0)).max(0.0);
                 self.remember_jump(cue, time);
-                let running = self.insts.iter().any(|i| i.cue == cue && i.started);
-                if running {
-                    self.stop_cue(cue, t, self.fr(0.01));
+                if self.insts.iter().any(|i| i.cue == cue && i.started) {
+                    self.seek_running(cue, time, t, true);
+                    return Ok(());
                 }
                 self.load_cue(cue, time, t);
-                if running {
-                    self.trigger(cue, t, Trig::default());
-                } else if let Some((list, _)) = self.show.find(cue) {
+                if let Some((list, _)) = self.show.find(cue) {
                     if self
                         .show
                         .list(list)
@@ -3171,7 +3290,7 @@ impl Engine {
                 let now = self.audio_pos(cue).ok_or("the cue is not playing")?;
                 let time = (now + seconds).max(0.0);
                 self.remember_jump(cue, time);
-                self.seek_running(cue, time, t);
+                self.seek_running(cue, time, t, true);
                 Ok(())
             }
             Command::Again { cue } => {
@@ -3183,7 +3302,8 @@ impl Engine {
                 self.need_cue(cue)?;
                 let time = self.last_jump.get(&cue).map_or(0.0, |f| self.secs(*f));
                 if self.insts.iter().any(|i| i.cue == cue && i.started) {
-                    self.seek_running(cue, time, t);
+                    // "Again" plays, also out of a pause.
+                    self.seek_running(cue, time, t, false);
                 } else {
                     self.load_cue(cue, time, t);
                     self.trigger(cue, t, Trig::default())
@@ -3392,6 +3512,12 @@ impl Engine {
         self.standby_dirty = true;
     }
 
+    /// Pausing the show pauses the timecode generator too.
+    fn pause_takes_tc(&self) -> bool {
+        self.transport_coupled()
+            || (self.chase.is_none() && (self.show.timecode.pause_with_transport || self.rehearsal))
+    }
+
     fn pause_all(&mut self, t: u64, pause: bool) {
         let ids: Vec<u64> = self.insts.iter().map(|i| i.id).collect();
         for id in ids {
@@ -3399,10 +3525,7 @@ impl Engine {
         }
         self.paused_all = pause;
         // In rehearsal the timecode (and so the click) always pauses with the show.
-        let follows_pause = self.transport_coupled()
-            || (self.chase.is_none()
-                && (self.show.timecode.pause_with_transport || self.rehearsal));
-        if follows_pause {
+        if self.pause_takes_tc() {
             if pause && self.tc.running {
                 self.tc_action(&TcAction::Pause, t);
                 self.tc_paused_by_transport = true;

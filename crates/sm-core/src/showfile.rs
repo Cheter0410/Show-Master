@@ -171,6 +171,10 @@ pub fn parse(text: &str) -> Result<Show, ShowfileError> {
     let doc = migrate(doc)?;
     let mut show: Show = serde_json::from_value(doc)?;
     show.schema_version = SCHEMA_VERSION;
+    // A file without any list (edited by hand, damaged): there is always one to work in.
+    if show.cue_lists.is_empty() {
+        show.cue_lists = Show::default().cue_lists;
+    }
     show.assign_missing_ids();
     show.fit_audio_channels();
     Ok(show)
@@ -246,15 +250,19 @@ fn backup(path: &Path) -> Result<(), ShowfileError> {
     }
     fs::copy(path, &target).map_err(io_err(&target))?;
     // Rotate: keep the newest MAX_BACKUPS for this show.
-    let prefix = format!("{stem}.");
+    // Exactly "<stem>.<time>[-n].smshow": "Show 1" must not count (and delete) the backups
+    // of "Show 1.5".
+    let ours = |name: &str| {
+        name.strip_prefix(stem)
+            .and_then(|r| r.strip_prefix('.'))
+            .and_then(|r| r.strip_suffix(EXTENSION))
+            .and_then(|r| r.strip_suffix('.'))
+            .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+    };
     let mut olds: Vec<PathBuf> = fs::read_dir(&dir)
         .map_err(io_err(&dir))?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&prefix))
-        })
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(ours))
         .collect();
     olds.sort_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
     while olds.len() > MAX_BACKUPS {
@@ -285,6 +293,17 @@ pub fn recoverable(path: &Path) -> Option<Show> {
         }
     }
     load(&auto).ok()
+}
+
+/// Why the show file cannot be opened, with where to find an older one when it is damaged.
+pub fn open_error(path: &Path, e: &ShowfileError) -> String {
+    let backups = path.parent().map(|d| d.join("backups"));
+    match (e, backups) {
+        (ShowfileError::Json(_) | ShowfileError::Malformed(_), Some(dir)) if dir.is_dir() => {
+            format!("{e} - earlier versions are in {}", dir.display())
+        }
+        _ => e.to_string(),
+    }
 }
 
 /// Resolve a media reference against the show directory.
@@ -356,7 +375,10 @@ pub fn gather_media(show: &mut Show, show_dir: &Path, move_files: bool) -> (usiz
             .unwrap_or("media")
             .to_string();
         let mut dest = media_dir.join(&name);
-        if dest != src {
+        // The same file under another spelling (a link in the path, upper / lower case): it
+        // is where it belongs. "Moving" it would delete the only copy.
+        let same = matches!((dest.canonicalize(), src.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        if dest != src && !same {
             // Same name, different content -> disambiguate with the hash.
             if dest.exists() && hash_file(&dest).ok().as_deref() != Some(hash.as_str()) {
                 dest = media_dir.join(format!("{}-{name}", &hash[..8]));
@@ -625,5 +647,76 @@ mod tests {
         // Saved again: `loops`, no `vamp`.
         let text = to_string(&show).unwrap();
         assert!(text.contains("\"loops\"") && !text.contains("\"vamp\""));
+    }
+
+    #[test]
+    fn backups_of_a_show_with_a_similar_name_are_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        for i in 0..MAX_BACKUPS {
+            fs::write(backups.join(format!("Show 1.5.{}.smshow", 1000 + i)), "x").unwrap();
+        }
+        let path = dir.path().join("Show 1.smshow");
+        for _ in 0..3 {
+            save(&Show::default(), &path).unwrap();
+        }
+        let of = |stem: &str| {
+            fs::read_dir(&backups)
+                .unwrap()
+                .filter(|e| {
+                    let n = e.as_ref().unwrap().file_name();
+                    n.to_string_lossy().starts_with(stem)
+                })
+                .count()
+        };
+        assert_eq!(of("Show 1.5."), MAX_BACKUPS);
+        assert_eq!(of("Show 1."), MAX_BACKUPS + 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moving_media_that_is_already_there_does_not_delete_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("show");
+        fs::create_dir_all(real.join("media")).unwrap();
+        fs::write(real.join("media/a.wav"), b"audio").unwrap();
+        // The cue names the file through a link (as /tmp and /private/tmp on a Mac).
+        std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+        let file = dir.path().join("link/media/a.wav");
+        let mut show = Show::default();
+        let id = show.alloc_id();
+        show.cue_lists[0].cues.push(Cue {
+            id,
+            kind: CueKind::Audio(AudioCue {
+                file: file.to_string_lossy().into(),
+                ..AudioCue::default()
+            }),
+            ..Cue::default()
+        });
+        let (_, errors) = gather_media(&mut show, &real, true);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(real.join("media/a.wav").exists(), "the only copy is gone");
+        assert!(
+            matches!(&show.cue(id).unwrap().kind, CueKind::Audio(a) if a.file == "media/a.wav")
+        );
+    }
+
+    #[test]
+    fn repairs_double_ids_and_a_missing_list() {
+        let show = parse(
+            r#"{ "schema_version": 5, "name": "x", "cue_lists": [{ "id": 1, "name": "M", "cues": [
+            { "id": 2, "name": "a", "kind": { "type": "memo" } },
+            { "id": 2, "name": "b", "kind": { "type": "memo" } },
+            { "id": 18446744073709551615, "name": "c", "kind": { "type": "memo" } }] }] }"#,
+        )
+        .unwrap();
+        let ids: std::collections::HashSet<u64> =
+            show.cue_lists[0].cues.iter().map(|c| c.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert_eq!(show.cue(2).unwrap().name, "a");
+        assert!(ids.iter().all(|i| *i < show.next_id));
+        let show = parse(r#"{ "schema_version": 5, "name": "x", "cue_lists": [] }"#).unwrap();
+        assert_eq!(show.cue_lists.len(), 1);
     }
 }

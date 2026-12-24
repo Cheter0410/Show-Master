@@ -3,7 +3,7 @@
 
 use sm_core::model::RtpMidiSettings;
 use sm_rtpmidi::{PeerInfo, Session, SessionConfig};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeSet, BinaryHeap, HashMap};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -135,6 +135,8 @@ pub struct MidiHub {
     errors: Errors,
     seq: u64,
     ports_cache: (Option<Instant>, Vec<String>),
+    /// The system ports of the last look.
+    system_ports: Vec<String>,
     /// Backup computer in standby: nothing leaves this machine (MIDI, MTC,
     /// RTP-MIDI, OSC).
     muted: bool,
@@ -148,6 +150,8 @@ fn sender_loop(
 ) {
     let mut heap: BinaryHeap<Scheduled> = BinaryHeap::new();
     let mut open: HashMap<String, Option<Box<dyn MidiSink>>> = HashMap::new();
+    // Every system port that was open once: PANIC reaches it also after a device change.
+    let mut used: BTreeSet<String> = BTreeSet::new();
     let mut osc = OscSender::default();
     let report = |msg: String| {
         tracing::warn!("{msg}");
@@ -206,6 +210,9 @@ fn sender_loop(
         while heap.peek().is_some_and(|s| s.due <= now) {
             if let Some(s) = heap.pop() {
                 deliver(&mut open, &mut osc, &s.port, &s.bytes);
+                if !used.contains(&s.port) && matches!(open.get(&s.port), Some(Some(_))) {
+                    used.insert(s.port);
+                }
             }
         }
         // Timers are coarse (and coalesced on some systems): sleep until shortly
@@ -228,16 +235,11 @@ fn sender_loop(
             Ok(Msg::Send(s)) => heap.push(s),
             Ok(Msg::Panic) => {
                 heap.clear();
-                let ports: Vec<String> = open
-                    .iter()
-                    .filter(|(_, s)| s.is_some())
-                    .map(|(p, _)| p.clone())
-                    .collect();
                 // The RTP-MIDI session only when it is on: otherwise every message of the panic
                 // reported "not enabled" (some hundred log lines per PANIC).
                 let rtp_on = rtp.lock().ok().is_some_and(|g| g.is_some());
                 for m in sm_core::midi::panic_messages() {
-                    for p in &ports {
+                    for p in &used {
                         deliver(&mut open, &mut osc, p, &m);
                     }
                     if rtp_on {
@@ -327,6 +329,7 @@ impl MidiHub {
             errors,
             seq: 0,
             ports_cache: (None, Vec::new()),
+            system_ports: Vec::new(),
             muted: false,
         }
     }
@@ -371,6 +374,12 @@ impl MidiHub {
                 .lock()
                 .map(|mut b| b.ports())
                 .unwrap_or_default();
+            // A device came or went: open its ports anew. (A port that was missing once stayed
+            // silent for the rest of the show, also after plugging it in again.)
+            if self.ports_cache.0.is_some() && ports != self.system_ports {
+                let _ = self.tx.send(Msg::Reset);
+            }
+            self.system_ports.clone_from(&ports);
             if let Some(name) = self.rtp_name() {
                 ports.push(format!("{RTP_PREFIX}{name}"));
             }
@@ -614,6 +623,61 @@ mod tests {
         // enabled" once per message).
         std::thread::sleep(Duration::from_millis(50));
         assert!(hub.take_errors().is_empty(), "{:?}", hub.take_errors());
+    }
+
+    /// A port that can be unplugged.
+    struct Plug(Arc<Mutex<bool>>, RecordingBackend);
+    impl MidiBackend for Plug {
+        fn ports(&mut self) -> Vec<String> {
+            if *self.0.lock().unwrap() {
+                self.1.ports()
+            } else {
+                Vec::new()
+            }
+        }
+        fn open(&mut self, name: &str) -> Result<Box<dyn MidiSink>, String> {
+            if *self.0.lock().unwrap() {
+                self.1.open(name)
+            } else {
+                Err("not found".into())
+            }
+        }
+    }
+
+    #[test]
+    fn a_port_plugged_in_later_works_and_gets_the_panic() {
+        let log = MidiLog::default();
+        let there = Arc::new(Mutex::new(false));
+        let mut hub = MidiHub::new(Box::new(Plug(
+            there.clone(),
+            RecordingBackend {
+                port: "test".into(),
+                log: log.clone(),
+            },
+        )));
+        let wait = |n: usize| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while log.lock().unwrap().len() < n && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            log.lock().unwrap().len()
+        };
+        assert!(hub.ports().is_empty());
+        hub.send_at(Instant::now(), "test", vec![0x90, 1, 1]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hub.take_errors().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        *there.lock().unwrap() = true;
+        // The next look at the ports (the runtime takes one every few seconds).
+        hub.ports_cache.0 = Instant::now().checked_sub(Duration::from_secs(10));
+        assert_eq!(hub.ports(), vec!["test".to_string()]);
+        hub.send_at(Instant::now(), "test", vec![0x90, 2, 1]);
+        assert_eq!(wait(1), 1);
+        // "Go live" forgets the open ports; PANIC still reaches them.
+        hub.rescan();
+        hub.panic();
+        assert_eq!(wait(1 + 48), 1 + 48);
     }
 
     #[test]

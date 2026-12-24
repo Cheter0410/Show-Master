@@ -182,12 +182,14 @@ export function connect(): void {
   backoff = BACKOFF_MIN;
   if (!pingTimer) {
     pingTimer = setInterval(() => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!ws) return;
+      // Also while connecting: without an answer (computer off, router restarting) a browser would keep
+      // trying the same dead attempt for a minute or more.
       if (performance.now() - lastRx > SILENCE_MS) {
         forceReconnect();
         return;
       }
-      sendPing();
+      if (ws.readyState === WebSocket.OPEN) sendPing();
     }, PING_MS);
   }
   if (!ws) open();

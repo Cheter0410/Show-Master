@@ -2004,3 +2004,214 @@ fn a_post_wait_can_go_back_with_the_loops() {
         assert!((after - want).abs() < 0.02, "{follow}: {after}");
     }
 }
+
+fn group(mode: GroupMode, children: Vec<Cue>) -> CueKind {
+    CueKind::Group(GroupCue { mode, children })
+}
+
+#[test]
+fn deleting_a_playing_child_does_not_leave_its_group_waiting_forever() {
+    let mut b = B::new();
+    let kids = vec![b.child(audio(60.0)), b.child(audio(5.0))];
+    let (long, short) = (kids[0].id, kids[1].id);
+    let g = b.with(group(GroupMode::Parallel, kids), |c| {
+        c.continue_mode = ContinueMode::AutoFollow
+    });
+    b.cue(midi(9));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(SR as u64);
+    e.drain_actions();
+    let mut show = e.show().clone();
+    if let CueKind::Group(g) = &mut show.cue_mut(g).unwrap().kind {
+        g.children.retain(|c| c.id != long);
+    }
+    e.set_show(show);
+    assert!(e.snapshot().active.iter().any(|a| a.cue == short));
+    e.advance(6 * SR as u64);
+    assert_eq!(midis(&e.drain_actions()), vec![(5 * SR as u64, 9)]);
+    assert!(e.snapshot().active.is_empty());
+}
+
+#[test]
+fn jumping_in_a_song_of_a_playlist_does_not_start_the_next_song() {
+    let mut b = B::new();
+    let kids = vec![b.child(audio(60.0)), b.child(audio(60.0))];
+    let (one, two) = (kids[0].id, kids[1].id);
+    let g = b.cue(group(GroupMode::Playlist, kids));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(SR as u64);
+    let playing = |e: &Engine| {
+        let mut v: Vec<CueId> = e.snapshot().active.iter().map(|a| a.cue).collect();
+        v.sort_unstable();
+        v
+    };
+    let mut want = vec![g, one];
+    want.sort_unstable();
+    for c in [
+        Command::SeekCue {
+            cue: one,
+            time: 30.0,
+        },
+        Command::Nudge {
+            cue: None,
+            seconds: 10.0,
+        },
+        Command::Again { cue: Some(one) },
+    ] {
+        e.command(c.clone()).unwrap();
+        e.advance(e.now() + 100);
+        assert_eq!(playing(&e), want, "after {c:?}");
+    }
+    // It ends 20 s on (Again: 40 s in), and only then the second one plays.
+    e.advance(e.now() + 21 * SR as u64);
+    assert!(playing(&e).contains(&two) && !playing(&e).contains(&one));
+}
+
+#[test]
+fn jumping_in_a_paused_song_keeps_it_paused() {
+    let (mut e, _, song) = rehearsal_show();
+    e.set_rehearsal(true);
+    let s = SR as u64;
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(10 * s);
+    e.command(Command::PauseAll).unwrap();
+    e.drain_actions();
+    for _ in 0..2 {
+        e.command(Command::Nudge {
+            cue: None,
+            seconds: 10.0,
+        })
+        .unwrap();
+        e.advance(e.now() + 5 * s);
+    }
+    assert!((e.audio_pos(song).unwrap() - 27.5).abs() < 1e-3);
+    let snap = e.snapshot();
+    assert!(snap.paused_all && snap.active.iter().all(|a| a.paused));
+    assert!(!snap.tc.running, "the timecode waits with it");
+    assert_eq!(snap.tc_position, "01:00:30:00");
+    e.command(Command::TogglePause).unwrap();
+    e.advance(e.now() + s);
+    assert!((e.audio_pos(song).unwrap() - 28.5).abs() < 1e-3);
+    assert_eq!(e.snapshot().tc_position, "01:00:31:00");
+    // "Again" plays, and the pause button knows.
+    e.command(Command::PauseAll).unwrap();
+    e.command(Command::Again { cue: None }).unwrap();
+    assert!(!e.snapshot().paused_all && !e.snapshot().active[0].paused);
+}
+
+#[test]
+fn a_playlist_entered_later_plays_the_song_that_would_be_on() {
+    let mut b = B::new();
+    let kids = vec![
+        b.child(audio(60.0)),
+        b.child(audio(60.0)),
+        b.child(audio(60.0)),
+    ];
+    let two = kids[1].id;
+    let g = b.cue(group(GroupMode::Playlist, kids));
+    let mut e = b.engine();
+    e.command(Command::LoadCue { cue: g, time: 90.0 }).unwrap();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(SR as u64);
+    let song = e
+        .snapshot()
+        .active
+        .iter()
+        .find(|a| a.cue != g)
+        .cloned()
+        .unwrap();
+    assert_eq!(song.cue, two);
+    assert!((song.elapsed - 31.0).abs() < 0.01, "{}", song.elapsed);
+}
+
+#[test]
+fn a_changed_cue_loses_its_old_error() {
+    let mut b = B::new();
+    let c = b.cue(CueKind::Audio(AudioCue::default()));
+    let other = b.cue(CueKind::Audio(AudioCue::default()));
+    let mut e = b.engine();
+    e.command(Command::StartCue { cue: c }).unwrap();
+    e.command(Command::StartCue { cue: other }).unwrap();
+    assert_eq!(e.snapshot().errors.len(), 2);
+    let mut show = e.show().clone();
+    show.cue_mut(c).unwrap().kind = audio(3.0);
+    e.set_show(show);
+    assert_eq!(
+        e.snapshot().errors.keys().copied().collect::<Vec<_>>(),
+        vec![other]
+    );
+}
+
+#[test]
+fn absurd_times_do_not_overflow() {
+    let mut b = B::new();
+    b.with(audio(1.0), |c| {
+        c.pre_wait = 1e300;
+        c.post_wait = 1e300;
+        c.continue_mode = ContinueMode::AutoContinue;
+    });
+    b.cue(midi(1));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(SR as u64);
+    assert_eq!(e.snapshot().active.len(), 1);
+}
+
+#[test]
+fn an_endless_chain_without_time_is_ended_and_the_song_plays_on() {
+    let mut b = B::new();
+    let song = b.cue(audio(100.0));
+    let first = b.with(CueKind::Memo, |c| {
+        c.continue_mode = ContinueMode::AutoContinue
+    });
+    b.cue(CueKind::Control(ControlCue {
+        action: ControlAction::Start,
+        target: Some(first),
+        ..ControlCue::default()
+    }));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(100);
+    e.drain_events();
+    e.advance(SR as u64);
+    assert!(e.drain_events().is_empty(), "the loop is over");
+    let on: Vec<CueId> = e.snapshot().active.iter().map(|a| a.cue).collect();
+    assert_eq!(on, vec![song]);
+}
+
+#[test]
+fn a_reopened_audio_output_keeps_the_place_in_the_show() {
+    let mut b = B::new();
+    b.0.timecode.mode = TcMode::Freerun;
+    b.cue(audio(10.0));
+    let second = b.cue(audio(10.0));
+    let mut e = b.engine();
+    e.command(Command::SetMaster { db: -10.0 }).unwrap();
+    e.command(Command::TcStart { from: None }).unwrap();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(20 * SR as u64);
+    let before = e.snapshot();
+    e.command(Command::StopAll).unwrap();
+    e.drain_actions();
+    e.audio_reopened(44_100);
+    let after = e.snapshot();
+    assert_eq!(playhead(&e), Some(second));
+    assert_eq!(after.master_db, -10.0);
+    assert_eq!(after.tc_position, before.tc_position);
+    assert!((after.show_elapsed.unwrap() - before.show_elapsed.unwrap()).abs() < 0.01);
+    let acts = e.drain_actions();
+    // The new mixer is told everything it does not know.
+    assert!(acts
+        .iter()
+        .any(|a| matches!(a, Action::MasterGain { gain, .. } if (gain - 0.316).abs() < 0.01)));
+    assert!(acts
+        .iter()
+        .any(|a| matches!(a, Action::Timecode(t) if t.running)));
+    let ready = prepared(&acts);
+    assert_eq!(ready.len(), 1, "the next cue is opened again");
+    e.command(Command::Go { list: None }).unwrap();
+    assert_eq!(starts(&e.drain_actions())[0].0, ready[0].0);
+}
