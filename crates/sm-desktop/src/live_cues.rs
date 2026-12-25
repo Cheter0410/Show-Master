@@ -99,6 +99,7 @@ pub fn type_label(cue: &Cue) -> &'static str {
         CueKind::Fade(_) => "Fade",
         CueKind::Midi(_) => "MIDI",
         CueKind::Osc(m) if m.lantern_action().is_some() => "Lantern",
+        CueKind::Osc(m) if m.beamweave_action().is_some() => "Beamweave",
         CueKind::Osc(m) if m.maestro_action().is_some() => "Maestro",
         CueKind::Osc(_) => "OSC",
         CueKind::Http(_) => "HTTP",

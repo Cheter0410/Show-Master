@@ -667,3 +667,41 @@ async fn health_needs_no_login_and_tells_no_secrets() {
     let (_, v) = http(fx.port, "GET", "/api/v1/health", None).await;
     assert!(v["missing_files"].as_u64().unwrap() > 0, "{v}");
 }
+
+/// A new control PIN is there because somebody should no longer get in: everybody logs in again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_control_pin_logs_everybody_out() {
+    let fx = start().await;
+    let mut admin = Client::connect(fx.port, None).await;
+    let body = json!({ "pin": "4711", "role": "control" });
+    let (_, login) = http(fx.port, "POST", "/api/login", Some(body)).await;
+    let token = login["token"].as_str().unwrap().to_string();
+    let mut tablet = Client::connect(fx.port, Some(&token)).await;
+    let pair = json!({ "cmd": "create_pairing", "role": "control", "name": "Stage iPad" });
+    let paired = admin.cmd(pair).await.unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let session = |t: &str| {
+        let path = format!("/api/session?token={t}");
+        async move { http(fx.port, "GET", &path, None).await.1["token"].clone() }
+    };
+    assert_eq!(session(&token).await, token.as_str());
+    assert_eq!(session(&paired).await, paired.as_str());
+    // Another edit changes nothing.
+    let name = json!({ "cmd": "update_show", "patch": { "name": "Tour" } });
+    admin.cmd(name).await.unwrap();
+    assert_eq!(session(&token).await, token.as_str());
+    let pin = json!({ "cmd": "update_show",
+        "patch": { "settings": { "remote": { "control_pin": "0815" } } } });
+    admin.cmd(pin).await.unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !tablet.kicked && tokio::time::Instant::now() < deadline {
+        tablet.pump_one(None).await;
+    }
+    assert!(tablet.kicked);
+    assert_ne!(session(&token).await, token.as_str());
+    assert_ne!(session(&paired).await, paired.as_str());
+    // This computer stays in.
+    admin.cmd(json!({ "cmd": "go" })).await.unwrap();
+}

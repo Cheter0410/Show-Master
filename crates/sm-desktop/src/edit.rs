@@ -23,13 +23,14 @@ use serde_json::{json, Value};
 use sm_core::model::{ControlAction, Cue, CueKind, Show, TcAction};
 
 /// Cue types offered in the add row (command name, button text).
-pub const ADD_TYPES: [(&str, &str); 12] = [
+pub const ADD_TYPES: [(&str, &str); 13] = [
     ("audio", "Audio…"),
     ("memo", "Memo"),
     ("fade", "Fade"),
     ("midi", "MIDI"),
     ("osc", "OSC"),
     ("lantern", "Lantern"),
+    ("beamweave", "Beamweave"),
     ("maestro", "Maestro"),
     ("http", "HTTP"),
     ("music", "Music"),
@@ -700,6 +701,7 @@ pub fn type_icon(kind: &str) -> Icon {
         "midi" => Icon::Grid,
         "osc" => Icon::Network,
         "lantern" => Icon::Light,
+        "beamweave" => Icon::Screen,
         "maestro" => Icon::Metronome,
         "http" => Icon::Link,
         "music" => Icon::Music,
@@ -717,6 +719,7 @@ pub fn type_label_of(kind: &str) -> &'static str {
         "midi" => "MIDI",
         "osc" => "OSC",
         "lantern" => "Lantern",
+        "beamweave" => "Beamweave",
         "maestro" => "Maestro",
         "http" => "HTTP",
         "music" => "Music",
@@ -730,6 +733,7 @@ pub fn type_label_of(kind: &str) -> &'static str {
 pub fn type_label(cue: &Cue) -> &'static str {
     match &cue.kind {
         CueKind::Osc(m) if m.lantern_action().is_some() => "Lantern",
+        CueKind::Osc(m) if m.beamweave_action().is_some() => "Beamweave",
         CueKind::Osc(m) if m.maestro_action().is_some() => "Maestro",
         _ => type_label_of(cue.type_name()),
     }

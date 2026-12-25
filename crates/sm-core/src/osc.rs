@@ -105,6 +105,98 @@ impl LanternAction {
     }
 }
 
+/// Beamweave (projection mapping) listens for OSC on this UDP port.
+pub const BEAMWEAVE_PORT: u16 = 9000;
+
+/// What a Beamweave cue tells the projections to do. A Beamweave cue is an OSC cue with one of
+/// these messages (address `/beamweave/...`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BeamweaveAction {
+    /// Next scene.
+    Go,
+    Back,
+    /// Scene number (from 1) or name.
+    Scene(String),
+    First,
+    BlackoutOn,
+    BlackoutOff,
+    BlackoutToggle,
+    /// Brightness of everything (0 to 1), reached in this many seconds.
+    Master(f32, f32),
+    Play,
+    Pause,
+    Restart,
+    /// Fade to an empty picture, back before the first scene.
+    Clear,
+}
+
+impl BeamweaveAction {
+    /// The choices of the editor (scene, level and time are edited separately).
+    pub fn all() -> [BeamweaveAction; 12] {
+        [
+            BeamweaveAction::Go,
+            BeamweaveAction::Back,
+            BeamweaveAction::Scene("1".into()),
+            BeamweaveAction::First,
+            BeamweaveAction::BlackoutOn,
+            BeamweaveAction::BlackoutOff,
+            BeamweaveAction::BlackoutToggle,
+            BeamweaveAction::Master(1.0, 0.0),
+            BeamweaveAction::Play,
+            BeamweaveAction::Pause,
+            BeamweaveAction::Restart,
+            BeamweaveAction::Clear,
+        ]
+    }
+
+    /// The choice in the editor's list.
+    pub fn choice(&self) -> &'static str {
+        match self {
+            BeamweaveAction::Go => "GO (next scene)",
+            BeamweaveAction::Back => "Back",
+            BeamweaveAction::Scene(_) => "Go to scene",
+            BeamweaveAction::First => "First scene",
+            BeamweaveAction::BlackoutOn => "Blackout on",
+            BeamweaveAction::BlackoutOff => "Blackout off",
+            BeamweaveAction::BlackoutToggle => "Blackout toggle",
+            BeamweaveAction::Master(..) => "Master level",
+            BeamweaveAction::Play => "Play videos",
+            BeamweaveAction::Pause => "Pause videos",
+            BeamweaveAction::Restart => "Videos from the start",
+            BeamweaveAction::Clear => "Clear (empty picture)",
+        }
+    }
+
+    pub fn address_args(&self) -> (&'static str, Vec<OscArg>) {
+        match self {
+            BeamweaveAction::Go => ("/beamweave/go", vec![]),
+            BeamweaveAction::Back => ("/beamweave/back", vec![]),
+            BeamweaveAction::Scene(s) => (
+                "/beamweave/scene",
+                vec![match s.trim().parse::<i32>() {
+                    Ok(n) => OscArg::Int(n.max(1)),
+                    Err(_) => OscArg::String(s.trim().into()),
+                }],
+            ),
+            BeamweaveAction::First => ("/beamweave/first", vec![]),
+            BeamweaveAction::BlackoutOn => ("/beamweave/blackout", vec![OscArg::Int(1)]),
+            BeamweaveAction::BlackoutOff => ("/beamweave/blackout", vec![OscArg::Int(0)]),
+            BeamweaveAction::BlackoutToggle => ("/beamweave/blackout", vec![]),
+            BeamweaveAction::Master(level, secs) => (
+                "/beamweave/master",
+                vec![
+                    OscArg::Float(level.clamp(0.0, 1.0)),
+                    OscArg::Float(secs.max(0.0)),
+                ],
+            ),
+            BeamweaveAction::Play => ("/beamweave/play", vec![]),
+            BeamweaveAction::Pause => ("/beamweave/pause", vec![]),
+            BeamweaveAction::Restart => ("/beamweave/restart", vec![]),
+            BeamweaveAction::Clear => ("/beamweave/clear", vec![]),
+        }
+    }
+}
+
 /// Maestro (the click) listens for OSC on this UDP port once its remote
 /// control is switched on.
 pub const MAESTRO_PORT: u16 = 7481;
@@ -195,6 +287,49 @@ impl OscMessage {
             "/maestro/previous" => MaestroAction::Previous,
             "/maestro/panic" => MaestroAction::Panic,
             "/maestro/resume" => MaestroAction::Resume,
+            _ => return None,
+        })
+    }
+
+    /// A message for Beamweave on this computer.
+    pub fn beamweave(action: &BeamweaveAction) -> Self {
+        let (address, args) = action.address_args();
+        Self {
+            host: "127.0.0.1".into(),
+            port: BEAMWEAVE_PORT,
+            address: address.into(),
+            args,
+        }
+    }
+
+    /// The Beamweave action this message is, if it is one.
+    pub fn beamweave_action(&self) -> Option<BeamweaveAction> {
+        let num = |i: usize| match self.args.get(i)? {
+            OscArg::Int(n) => Some(*n as f32),
+            OscArg::Float(f) => Some(*f),
+            OscArg::Bool(b) => Some(f32::from(u8::from(*b))),
+            OscArg::String(s) => s.trim().parse().ok(),
+        };
+        Some(match self.address.trim_end_matches('/') {
+            "/beamweave/go" | "/beamweave/next" => BeamweaveAction::Go,
+            "/beamweave/back" | "/beamweave/prev" => BeamweaveAction::Back,
+            "/beamweave/scene" => BeamweaveAction::Scene(match self.args.first() {
+                Some(OscArg::String(s)) => s.clone(),
+                _ => (num(0).unwrap_or(1.0).round().max(1.0) as i32).to_string(),
+            }),
+            "/beamweave/first" => BeamweaveAction::First,
+            "/beamweave/blackout" => match num(0) {
+                None => BeamweaveAction::BlackoutToggle,
+                Some(0.0) => BeamweaveAction::BlackoutOff,
+                Some(_) => BeamweaveAction::BlackoutOn,
+            },
+            "/beamweave/master" => {
+                BeamweaveAction::Master(num(0).unwrap_or(1.0), num(1).unwrap_or(0.0))
+            }
+            "/beamweave/play" => BeamweaveAction::Play,
+            "/beamweave/pause" => BeamweaveAction::Pause,
+            "/beamweave/restart" => BeamweaveAction::Restart,
+            "/beamweave/clear" => BeamweaveAction::Clear,
             _ => return None,
         })
     }
@@ -300,6 +435,17 @@ impl OscMessage {
             return format!("Lantern · {} -> {}", a.label(), self.target());
         }
         let args = format_args(&self.args);
+        if let Some(a) = self.beamweave_action() {
+            let text = match a {
+                BeamweaveAction::Scene(s) => format!("Scene {s}"),
+                BeamweaveAction::Master(v, t) if t > 0.0 => {
+                    format!("Master {:.0} % in {t} s", v * 100.0)
+                }
+                BeamweaveAction::Master(v, _) => format!("Master {:.0} %", v * 100.0),
+                a => a.choice().into(),
+            };
+            return format!("Beamweave · {text} -> {}", self.target());
+        }
         if args.is_empty() {
             format!("{} -> {}", self.address, self.target())
         } else {
@@ -522,6 +668,24 @@ mod tests {
             .target(),
             "[::1]:9"
         );
+    }
+
+    #[test]
+    fn beamweave_messages_round_trip() {
+        for a in BeamweaveAction::all().into_iter().chain([
+            BeamweaveAction::Scene("Act 2 / Sky".into()),
+            BeamweaveAction::Scene("12".into()),
+            BeamweaveAction::Master(0.35, 2.5),
+        ]) {
+            let m = OscMessage::beamweave(&a);
+            assert_eq!(m.beamweave_action(), Some(a.clone()), "{a:?}");
+            assert!(m.encode().is_ok());
+            assert_eq!(m.port, 9000);
+        }
+        assert_eq!(OscMessage::default().beamweave_action(), None);
+        let m = OscMessage::beamweave(&BeamweaveAction::Scene("3".into()));
+        assert_eq!(m.args, vec![OscArg::Int(3)], "a number goes as a number");
+        assert_eq!(m.summary(), "Beamweave · Scene 3 -> 127.0.0.1:9000");
     }
 
     #[test]

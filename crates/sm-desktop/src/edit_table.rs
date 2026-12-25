@@ -261,7 +261,7 @@ impl Cols {
             2
         };
         let upto = |max_level: u8, w: f32| if level <= max_level { w } else { 0.0 };
-        let (kind, pre) = (upto(1, 74.0), upto(1, 76.0));
+        let (kind, pre) = (upto(1, 84.0), upto(1, 76.0));
         let (post, cont, tc, armed) = (upto(0, 76.0), upto(0, 30.0), upto(0, 104.0), upto(0, 54.0));
         let (grip, more) = if touch { (40.0, 44.0) } else { (0.0, 0.0) };
         let fixed = 52.0 + 26.0 + 58.0 + kind + pre + 86.0 + post + cont + tc + armed + grip + more;

@@ -11,6 +11,10 @@
 //! * Plain HTTP `POST /api/link` on the backup's web port with a shared
 //!   key (`X-ShowMaster-Link`). Commands that cannot be delivered are
 //!   dropped, never replayed late: a GO sent seconds later would be wrong.
+//!   A GO that arrives more than [`LATE`] after the main ran it does not start
+//!   its cue; the playhead moves on, so the next GO is right again. How late
+//!   it is follows from the send time in every message: the fastest message
+//!   of the last minute counts as on time (the two clocks need not agree).
 //! * The backup shows when the main was last heard of; when the main stops
 //!   (crash, power, cable) the backup simply keeps running on its own.
 //!
@@ -93,7 +97,53 @@ const PING_EVERY: Duration = Duration::from_millis(400);
 /// The backup reports the main as lost (and takes over, if set) after this
 /// long without a message.
 pub const LOST_AFTER: Duration = Duration::from_millis(2000);
+/// A GO later than this starts nothing on the backup.
+pub const LATE: Duration = Duration::from_millis(500);
 const SYNC_CHECK: Duration = Duration::from_millis(500);
+
+/// The clock the main stamps its messages with: this run of the program, and milliseconds in it.
+fn stamp() -> (u64, f64) {
+    static START: std::sync::OnceLock<(u64, Instant)> = std::sync::OnceLock::new();
+    let (run, at) = START.get_or_init(|| (now_ms(), Instant::now()));
+    (*run, at.elapsed().as_secs_f64() * 1000.0)
+}
+
+fn stamped(mut msg: Value) -> Value {
+    let (run, t) = stamp();
+    msg["run"] = json!(run);
+    msg["t"] = json!(t);
+    msg
+}
+
+/// Backup: how late the main's messages are.
+#[derive(Default)]
+struct Delay {
+    run: u64,
+    /// (arrival, arrival minus send time), both in milliseconds of their own clocks.
+    seen: std::collections::VecDeque<(f64, f64)>,
+}
+
+impl Delay {
+    const WINDOW_MS: f64 = 60_000.0;
+
+    /// A message sent at `t` in the main's run `run` arrived at `now`: its delay in ms.
+    fn arrived(&mut self, run: u64, t: f64, now: f64) -> f64 {
+        if run != self.run {
+            self.run = run;
+            self.seen.clear();
+        }
+        self.seen.push_back((now, now - t));
+        while self
+            .seen
+            .front()
+            .is_some_and(|(at, _)| now - at > Self::WINDOW_MS)
+        {
+            self.seen.pop_front();
+        }
+        let fastest = self.seen.iter().fold(f64::MAX, |m, (_, d)| m.min(*d));
+        now - t - fastest
+    }
+}
 
 pub struct Link {
     file: Option<PathBuf>,
@@ -107,6 +157,7 @@ pub struct Link {
     last_mode: Option<String>,
     /// Backup: running on its own (taken over), not following the main.
     taken_over: bool,
+    delay: Delay,
 }
 
 impl Link {
@@ -126,6 +177,7 @@ impl Link {
             last_hash: None,
             last_mode: None,
             taken_over: false,
+            delay: Delay::default(),
         };
         l.apply(config);
         l
@@ -182,7 +234,7 @@ impl Link {
     /// Main: a transport command ran here; forward it.
     pub fn forward(&self, cmd: Value) {
         if let Some(tx) = &self.tx {
-            let _ = tx.send(json!({ "kind": "cmd", "cmd": cmd }));
+            let _ = tx.send(stamped(json!({ "kind": "cmd", "cmd": cmd })));
         }
     }
 
@@ -216,10 +268,10 @@ impl Link {
         self.need_full.store(false, Ordering::SeqCst);
         self.last_hash = Some(hash);
         self.last_mode = Some(mode.to_string());
-        let _ = tx.send(json!({
+        let _ = tx.send(stamped(json!({
             "kind": "sync", "show": show, "mode": mode, "playheads": playheads, "initial": full,
             "auth": auth,
-        }));
+        })));
     }
 
     /// Backup: is this request from our main (right key)?
@@ -302,6 +354,13 @@ impl Link {
             s.last_seen = Some(Instant::now());
             s.last_seen_ms = Some(now_ms());
         }
+    }
+
+    /// Backup: how late this message is (an older main does not say).
+    pub fn late_by(&mut self, msg: &Value) -> Option<Duration> {
+        let (run, t) = (msg["run"].as_u64()?, msg["t"].as_f64()?);
+        let ms = self.delay.arrived(run, t, stamp().1);
+        Some(Duration::from_secs_f64((ms / 1000.0).clamp(0.0, 1e6)))
     }
 
     /// For the state document (`link`); never contains the key.
@@ -389,7 +448,7 @@ fn sender(
         let wait = PING_EVERY.saturating_sub(last_send.elapsed());
         let msg = match rx.recv_timeout(wait) {
             Ok(m) => m,
-            Err(RecvTimeoutError::Timeout) => json!({ "kind": "ping" }),
+            Err(RecvTimeoutError::Timeout) => stamped(json!({ "kind": "ping" })),
             Err(RecvTimeoutError::Disconnected) => return,
         };
         last_send = Instant::now();
@@ -465,6 +524,25 @@ mod tests {
         again.seen();
         assert_eq!(again.status_json()["connected"], true);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delay_is_measured_against_the_fastest_message() {
+        let mut d = Delay::default();
+        // The clocks are 1000 s apart; a message takes 5 ms.
+        assert_eq!(d.arrived(1, 0.0, 1_000_005.0), 0.0);
+        assert_eq!(d.arrived(1, 400.0, 1_000_425.0), 20.0);
+        // Stuck behind a hanging message.
+        assert_eq!(d.arrived(1, 500.0, 1_003_005.0), 2_500.0);
+        assert_eq!(d.arrived(1, 3_100.0, 1_003_105.0), 0.0);
+        // The main was started again: its clock begins at zero.
+        assert_eq!(d.arrived(2, 10.0, 1_009_000.0), 0.0);
+        // Clocks that drift apart: what is older than a minute no longer counts.
+        for i in 0..400 {
+            let t = f64::from(i) * 1000.0;
+            assert!(d.arrived(3, t, 2_000_000.0 + t * 1.001) < 100.0);
+        }
+        assert!(d.seen.len() < 70);
     }
 
     #[test]

@@ -560,6 +560,9 @@ impl Document {
                     "lantern" => CueKind::Osc(sm_core::osc::OscMessage::lantern(
                         sm_core::osc::LanternAction::Go,
                     )),
+                    "beamweave" => CueKind::Osc(sm_core::osc::OscMessage::beamweave(
+                        &sm_core::osc::BeamweaveAction::Go,
+                    )),
                     "maestro" => CueKind::Osc(sm_core::osc::OscMessage::maestro(
                         sm_core::osc::MaestroAction::Start(1),
                     )),

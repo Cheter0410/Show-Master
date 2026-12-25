@@ -581,6 +581,40 @@ fn osc_cue_is_added_and_edited_in_the_inspector() {
 }
 
 #[test]
+fn beamweave_cue_goes_to_a_scene() {
+    let env = Env::demo();
+    let mut h = harness(&env);
+    let before = cues(&env).len();
+    add_cue(&mut h, "beamweave");
+    env.wait(&mut h, "added", |s| {
+        s["show"]["cue_lists"][0]["cues"].as_array().unwrap().len() == before + 1
+    });
+    settle(&mut h);
+    let id = *h.state().view.selection.first().unwrap();
+    h.get_by_label("Beamweave tab").click();
+    settle(&mut h);
+    h.get_by_value("GO (next scene)").click();
+    settle(&mut h);
+    h.get_by_label("Go to scene").click();
+    settle(&mut h);
+    let scene = "Number (from 1) or name of the scene in Beamweave";
+    h.get_by_label(scene).click();
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.get_by_label(scene).type_text("Act 2 / Sky");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    env.wait(&mut h, "scene", |s| {
+        find_cue(s, id).is_some_and(|c| {
+            c["kind"]["address"] == "/beamweave/scene"
+                && c["kind"]["args"] == serde_json::json!(["Act 2 / Sky"])
+                && c["kind"]["port"] == 9000
+        })
+    });
+    common::shot(&mut h, "sm-beamweave-cue");
+}
+
+#[test]
 fn touch_select_mode_taps_add_and_remove_cues() {
     let env = Env::demo();
     let mut h = harness(&env);

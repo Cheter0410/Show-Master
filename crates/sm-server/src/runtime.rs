@@ -732,6 +732,42 @@ impl Runtime {
         }
     }
 
+    fn control_pin(&self) -> String {
+        self.doc.show.settings.remote.control_pin.clone()
+    }
+
+    /// The control PIN is no longer `old`: every device that logged in or was paired before has
+    /// to log in again. This computer itself stays logged in.
+    fn log_out_after(&mut self, old: &str) {
+        if self.doc.show.settings.remote.control_pin == old {
+            return;
+        }
+        if let Ok(mut s) = self.handle.sessions.lock() {
+            s.clear();
+        }
+        if let Ok(mut p) = self.handle.pairings.lock() {
+            p.revoke_all();
+        }
+        let ids: Vec<u64> = self
+            .handle
+            .clients
+            .lock()
+            .map(|c| {
+                c.iter()
+                    .filter(|c| c.role < Role::Admin)
+                    .map(|c| c.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for id in ids {
+            let _ = self.handle.events.send(Outbound::Kick(id));
+        }
+        self.note(
+            "info",
+            "Control PIN changed: all devices are logged out".into(),
+        );
+    }
+
     fn note(&mut self, level: &'static str, message: String) {
         match level {
             "error" => tracing::error!("{message}"),
@@ -1176,8 +1212,10 @@ impl Runtime {
                 if self.mode == Mode::Rehearsal && !cmd.is_live_safe() && !cmd.is_quick_edit() {
                     return Err("rehearsal_mode".into());
                 }
+                let pin = self.control_pin();
                 let result = self.doc.apply(cmd, &Probe)?;
                 self.show_changed();
+                self.log_out_after(&pin);
                 Ok(result)
             }
             AnyCommand::Sys(cmd) => self.sys(cmd),
@@ -1237,8 +1275,8 @@ impl Runtime {
 
     /// Backup computer: apply what the main sent.
     fn link_apply(&mut self, msg: &Value) -> Result<Value, String> {
-        {
-            let link = self
+        let late = {
+            let mut link = self
                 .handle
                 .link
                 .lock()
@@ -1247,10 +1285,21 @@ impl Runtime {
                 return Err("not a backup computer".into());
             }
             link.seen();
-        }
+            link.late_by(msg).filter(|d| *d > crate::link::LATE)
+        };
         match msg["kind"].as_str() {
             Some("ping") => Ok(Value::Null),
             Some("cmd") => match parse_command(msg["cmd"].clone())? {
+                AnyCommand::Engine(Command::Go { list }) if late.is_some() => {
+                    let secs = late.unwrap_or_default().as_secs_f64();
+                    self.note(
+                        "warn",
+                        format!("GO from the main computer arrived {secs:.1} s late"),
+                    );
+                    let r = self.engine.go_too_late(list).map(|_| Value::Null);
+                    self.pump();
+                    r
+                }
                 c @ AnyCommand::Engine(_) => self.handle_request(c, Role::Admin, "link"),
                 _ => Err("only transport commands are mirrored".into()),
             },
@@ -1264,9 +1313,11 @@ impl Runtime {
                     ..self.doc.show.settings.audio.clone()
                 };
                 if show != self.doc.show {
+                    let pin = self.control_pin();
                     self.doc.show = show;
                     self.doc.dirty = true;
                     self.show_changed();
+                    self.log_out_after(&pin);
                 }
                 let mode = match msg["mode"].as_str() {
                     Some("live") => Mode::Live,
@@ -1870,6 +1921,7 @@ impl Runtime {
                         "link": self.handle.link.lock().map(|l| l.status_json()).unwrap_or(Value::Null), "mdns": net.get("mdns").cloned().unwrap_or(Value::Null) },
             "pulse": self.handle.pulse.lock().map(|p| p.json()).unwrap_or(Value::Null),
             "lanterns": net.get("lanterns").cloned().unwrap_or_else(|| json!([])),
+            "beamweaves": net.get("beamweaves").cloned().unwrap_or_else(|| json!([])),
             "inputs": self.inputs.json(self.io.input_status(), snap.tc_status, snap.tc_speed),
             "preflight": self.preflight,
             "layouts": LAYOUTS,

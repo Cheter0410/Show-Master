@@ -344,6 +344,8 @@ rejections `live_mode`.
 If `settings.remote.osc_port` is non-zero, UDP OSC messages `/showmaster/<cmd>` are accepted from the local
 network with the same names as the transport commands, e.g. `/showmaster/go`, `/showmaster/goto_number "14"`,
 `/showmaster/start_cue 5`. OSC has no authentication – enable only on trusted show networks.
+A message whose first value is 0 or false does nothing (buttons send 0 when they are let go), except where 0
+is a value: `master`, `load`, `goto_number`, `locate`.
 
 Short addresses (QLab-style, cue *numbers* instead of ids): `/go`, `/stop` (stop all), `/panic`, `/pause`,
 `/resume`, `/toggle_pause`, `/reset`, `/next`, `/previous`, `/master -6.0`, `/playhead/12`,

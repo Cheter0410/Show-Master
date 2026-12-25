@@ -283,6 +283,43 @@ fn pause_shifts_everything() {
 }
 
 #[test]
+fn go_lifts_the_pause() {
+    let mut b = B::new();
+    b.cue(audio(60.0));
+    b.cue(midi(7));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(SR as u64);
+    e.command(Command::PauseAll).unwrap();
+    e.advance(5 * SR as u64);
+    e.drain_actions();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(6 * SR as u64);
+    let acts = e.drain_actions();
+    assert!(acts
+        .iter()
+        .any(|a| matches!(a, Action::ResumeVoice { at, .. } if *at == 5 * SR as u64)));
+    assert_eq!(midis(&acts), vec![(5 * SR as u64, 7)]);
+    let s = e.snapshot();
+    assert!(!s.paused_all && s.active.iter().all(|a| !a.paused));
+}
+
+#[test]
+fn a_go_that_came_too_late_skips_the_cue() {
+    let mut b = B::new();
+    b.cue(midi(1));
+    let second = b.cue(midi(2));
+    let mut e = b.engine();
+    e.go_too_late(None).unwrap();
+    e.advance(SR as u64);
+    assert!(midis(&e.drain_actions()).is_empty());
+    assert_eq!(e.snapshot().lists[0].playhead, Some(second));
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(2 * SR as u64);
+    assert_eq!(midis(&e.drain_actions()), vec![(SR as u64, 2)]);
+}
+
+#[test]
 fn fade_cue_fades_and_stops_target() {
     let mut b = B::new();
     let a = b.cue(audio(60.0));

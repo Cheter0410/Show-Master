@@ -55,6 +55,7 @@ pub struct Io {
     /// Engine time = `base` + device clock (the device clock restarts at 0
     /// whenever the stream is reopened; engine time never goes backwards).
     base: u64,
+    still: Still,
     voices: HashMap<VoiceId, sm_audio::VoiceId>,
     /// Voices whose file is being opened in the background, with the
     /// commands that arrived meanwhile (replayed once the file is open).
@@ -74,6 +75,46 @@ pub struct Io {
     underruns_before: u64,
     /// MIDI input, MTC and LTC input.
     inputs: crate::inputs::Inputs,
+}
+
+/// Keeps the show's time going while the device's clock stands still (interface unplugged, driver
+/// stuck): the show clock, waits, MIDI and timecode go on without sound.
+struct Still {
+    last: u64,
+    moved: Instant,
+    /// Samples of the present standstill that are already in `bridged`.
+    counted: u64,
+    /// Samples the wall clock stood in for the device since the stream was opened.
+    bridged: u64,
+}
+
+impl Still {
+    /// A running device never pauses this long; one that is only slow to start is left alone.
+    const AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+    fn new() -> Self {
+        Self {
+            last: 0,
+            moved: Instant::now(),
+            counted: 0,
+            bridged: 0,
+        }
+    }
+
+    fn observe(&mut self, device: u64, now: Instant, sample_rate: u32, failed: bool) {
+        if device != self.last {
+            self.last = device;
+            self.moved = now;
+            self.counted = 0;
+            return;
+        }
+        let still = now.saturating_duration_since(self.moved);
+        if failed || still >= Self::AFTER {
+            let frames = (still.as_secs_f64() * f64::from(sample_rate)) as u64;
+            self.bridged += frames.saturating_sub(self.counted);
+            self.counted = self.counted.max(frames);
+        }
+    }
 }
 
 impl Io {
@@ -148,6 +189,7 @@ impl Io {
             clock: ClockMap::new(sr),
             heard: ClockMap::new(sr),
             base: 0,
+            still: Still::new(),
             voices: HashMap::new(),
             opening: HashMap::new(),
             opener: Opener::new(),
@@ -184,10 +226,16 @@ impl Io {
 
     /// Current engine time in frames.
     pub fn now(&mut self) -> u64 {
-        let c = self.audio.controller.clock();
-        self.clock.observe(c, Instant::now());
+        let device = self.audio.controller.clock();
+        let now = Instant::now();
+        if !self.audio.is_offline() {
+            let failed = self.audio.stream_failed();
+            self.still.observe(device, now, self.sample_rate(), failed);
+        }
+        let c = device + self.still.bridged;
+        self.clock.observe(c, now);
         if let Some((sample, at)) = self.audio.heard() {
-            self.heard.observe(sample, at);
+            self.heard.observe(sample + self.still.bridged, at);
         }
         self.base + c
     }
@@ -271,6 +319,7 @@ impl Io {
     pub fn reopen_audio(&mut self, show: &Show) {
         let old_sr = self.sample_rate();
         self.base = self.now();
+        let closed = Instant::now();
         self.voices.clear();
         self.started.clear();
         self.stopping.clear();
@@ -283,6 +332,9 @@ impl Io {
             // Engine time goes on, counted in the new rate (see `Engine::audio_reopened`).
             self.base = (u128::from(self.base) * u128::from(sr) / u128::from(old_sr.max(1))) as u64;
         }
+        // The time it took to open the device is show time too.
+        self.base += (closed.elapsed().as_secs_f64() * f64::from(sr)) as u64;
+        self.still = Still::new();
         self.clock = ClockMap::new(sr);
         self.heard = ClockMap::new(sr);
         self.mtc = MtcGenerator::new(sr);
@@ -367,6 +419,11 @@ impl Io {
         frame.saturating_sub(self.base)
     }
 
+    /// The device's own sample for an engine frame.
+    fn device(&self, frame: u64) -> u64 {
+        self.local(frame).saturating_sub(self.still.bridged)
+    }
+
     /// Queue opening a voice's file on a background thread.
     fn request_open(&mut self, voice: VoiceId, spec: VoiceSpec) {
         let job = OpenJob {
@@ -411,7 +468,7 @@ impl Io {
                     let clock = self.audio.controller.clock();
                     for op in &pending.ops {
                         if let Action::StartVoice { at, .. } = op {
-                            let late = clock.saturating_sub(self.local(*at));
+                            let late = clock.saturating_sub(self.device(*at));
                             let ms = late * 1000 / u64::from(self.sample_rate().max(1));
                             if ms > 10 {
                                 self.late_starts.push(ms);
@@ -475,7 +532,7 @@ impl Io {
                         self.started.insert(voice);
                         self.audio
                             .controller
-                            .start(*v, self.local(at), fade_in_frames, curve(c))
+                            .start(*v, self.device(at), fade_in_frames, curve(c))
                             .map_err(|e| e.to_string())
                     }
                     None => Ok(()), // prepare failed; already reported
@@ -488,7 +545,7 @@ impl Io {
                     hard,
                 } => match self.voices.remove(&voice) {
                     Some(v) => {
-                        let at = self.local(at);
+                        let at = self.device(at);
                         self.stopping.push((v, at + fade_frames));
                         self.audio
                             .controller
@@ -501,7 +558,7 @@ impl Io {
                     Some(v) => self
                         .audio
                         .controller
-                        .pause(*v, self.local(at))
+                        .pause(*v, self.device(at))
                         .map_err(|e| e.to_string()),
                     None => Ok(()),
                 },
@@ -509,7 +566,7 @@ impl Io {
                     Some(v) => self
                         .audio
                         .controller
-                        .resume(*v, self.local(at))
+                        .resume(*v, self.device(at))
                         .map_err(|e| e.to_string()),
                     None => Ok(()),
                 },
@@ -524,7 +581,7 @@ impl Io {
                     Some(v) => self
                         .audio
                         .controller
-                        .fade(*v, self.local(at), frames, curve(c), master, &crosspoints)
+                        .fade(*v, self.device(at), frames, curve(c), master, &crosspoints)
                         .map_err(|e| e.to_string()),
                     None => Ok(()),
                 },
@@ -537,7 +594,7 @@ impl Io {
                     fade_frames,
                     hard,
                 } => {
-                    let at = self.local(at);
+                    let at = self.device(at);
                     let mut result = Ok(());
                     // Already fading out: only ever faster, never longer.
                     for (v, end) in &mut self.stopping {
@@ -610,8 +667,10 @@ impl Io {
                     Ok(())
                 }
                 Action::Timecode(mut t) => {
-                    t.anchor_sample = self.local(t.anchor_sample);
+                    let at = t.anchor_sample;
+                    t.anchor_sample = self.device(at);
                     self.audio.set_transport(t);
+                    t.anchor_sample = self.local(at);
                     self.mtc.set_transport(t);
                     Ok(())
                 }
@@ -834,7 +893,31 @@ impl Drop for Opener {
 
 #[cfg(test)]
 mod tests {
-    use super::fit_matrix;
+    use super::{fit_matrix, Still};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_wall_clock_stands_in_for_a_dead_device() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut s = Still::new();
+        s.moved = t0;
+        s.observe(480, at(10), 48_000, false);
+        // A short standstill is the device's business.
+        s.observe(480, at(900), 48_000, false);
+        assert_eq!(s.bridged, 0);
+        s.observe(480, at(2_010), 48_000, false);
+        assert_eq!(s.bridged, 96_000);
+        s.observe(480, at(3_010), 48_000, false);
+        assert_eq!(s.bridged, 144_000);
+        // It runs again: nothing jumps, the time gained stays.
+        s.observe(960, at(3_020), 48_000, false);
+        s.observe(1_440, at(3_030), 48_000, false);
+        assert_eq!(s.bridged, 144_000);
+        // Unplugged: at once.
+        s.observe(1_440, at(3_130), 48_000, true);
+        assert_eq!(s.bridged, 148_800);
+    }
 
     #[test]
     fn crosspoints_beyond_file_or_device_are_skipped() {

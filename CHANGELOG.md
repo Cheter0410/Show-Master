@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.0
+
+- New cue type "Beamweave" for projection mapping: GO, Back, a scene by number or name, blackout, master
+  level with a fade, play, pause and restart of the videos, clear. Works like the Lantern cue: this computer
+  or one found on the network. Needs Beamweave 1.4 or newer.
+- GO while the show is paused lifts the pause: everything that was paused plays on together with the new cue.
+- Backup computer: a GO that arrives more than half a second late no longer starts its cue. The playhead
+  moves on, so the next GO is the right one on both computers, and the log says how late it was.
+- A new control PIN logs out every device, paired ones too. The show computer itself stays logged in.
+- The show clock, waits, MIDI and timecode go on while the audio device is unplugged or stuck.
+- OSC: a button that sends 1 when pressed and 0 when let go acts once, not twice. For levels, times and cue
+  numbers 0 stays a value.
+
 ## 1.9.1
 
 - Tests only, the program is unchanged: the test "undo after moving media" waited for the wrong state and

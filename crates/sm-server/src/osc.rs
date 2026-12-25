@@ -166,6 +166,24 @@ pub fn to_command(addr: &str, args: &[Value]) -> Option<Value> {
     Some(Value::Object(cmd))
 }
 
+/// A button on a control surface (TouchOSC, Stream Deck) sends 1 when it is pressed and 0 when it
+/// is let go. The 0 is no second press: messages that need no value do nothing with it.
+fn let_go(addr: &str, args: &[Value]) -> bool {
+    let zero = match args.first() {
+        Some(Value::Bool(b)) => !b,
+        Some(v) => v.as_f64() == Some(0.0),
+        None => false,
+    };
+    // Here 0 is a value: a level, a time, a cue number.
+    let value = addr.ends_with("/master")
+        || addr.ends_with("/set_master")
+        || addr.ends_with("/load")
+        || addr.ends_with("/goto_number")
+        || addr.ends_with("/locate")
+        || addr.ends_with("/tc_relocate");
+    zero && !value
+}
+
 /// Blocking receive loop; run on its own thread.
 pub fn listen(socket: UdpSocket, handle: Handle) {
     let mut buf = [0u8; 2048];
@@ -194,6 +212,9 @@ pub fn listen(socket: UdpSocket, handle: Handle) {
         let Some((addr, args)) = buf.get(..n).and_then(decode) else {
             continue;
         };
+        if let_go(&addr, &args) {
+            continue;
+        }
         let cmd = to_command(&addr, &args).or_else(|| {
             let state = handle.state();
             short_command(&addr, &args, &|n| cue_by_number(&state, n))
@@ -244,6 +265,24 @@ mod tests {
         assert!(decode(b"garbage").is_none());
         assert!(decode(b"/x\0\0,i\0\0\x00").is_none());
         assert!(to_command("/other/go", &[]).is_none());
+    }
+
+    #[test]
+    fn letting_a_button_go_does_nothing() {
+        for a in [
+            "/go",
+            "/showmaster/go",
+            "/cue/12/start",
+            "/panic",
+            "/tc/start",
+        ] {
+            assert!(let_go(a, &[json!(0.0)]), "{a}");
+            assert!(let_go(a, &[json!(0)]) && let_go(a, &[json!(false)]));
+            assert!(!let_go(a, &[json!(1.0)]) && !let_go(a, &[]));
+        }
+        for a in ["/master", "/showmaster/set_master", "/cue/12/load"] {
+            assert!(!let_go(a, &[json!(0.0)]), "{a}: 0 is a value");
+        }
     }
 
     #[test]

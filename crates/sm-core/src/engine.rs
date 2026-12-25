@@ -3128,7 +3128,7 @@ impl Engine {
 
     fn exec(&mut self, cmd: Command, t: u64) -> Result<(), String> {
         match cmd {
-            Command::Go { list } => self.go(list, t),
+            Command::Go { list } => self.go(list, t, true),
             Command::StopAll => {
                 let fade = self.fr(f64::from(self.show.settings.stop_fade_ms) / 1000.0);
                 self.stop_everything(t, fade, false);
@@ -3421,7 +3421,18 @@ impl Engine {
         }
     }
 
-    fn go(&mut self, list: Option<ListId>, t: u64) -> Result<(), String> {
+    /// A GO that reached this computer too late (backup): the cue at the playhead does not
+    /// start any more, but everything else happens, so the next GO is the right one.
+    pub fn go_too_late(&mut self, list: Option<ListId>) -> Result<(), String> {
+        let t = self.now;
+        let result = self.go(list, t, false);
+        self.process_due(t);
+        self.refresh_standby();
+        result
+    }
+
+    /// `fire`: start the cue at the playhead (else only move on to the next one).
+    fn go(&mut self, list: Option<ListId>, t: u64, fire: bool) -> Result<(), String> {
         let list = self.default_list(list).ok_or("no cue list")?;
         if !self.reachable(list) {
             return Err("test lists are not available in Live mode".into());
@@ -3437,6 +3448,10 @@ impl Engine {
                 );
                 return Ok(());
             }
+        }
+        // GO goes on with a paused show: what was paused plays on as well.
+        if self.paused_all {
+            self.pause_all(t, false);
         }
         // Loops that GO releases go first: GO only lets them go.
         if self.go_releases(list, t) > 0 {
@@ -3462,11 +3477,17 @@ impl Engine {
                 self.tc_action(&TcAction::Start, t);
             }
         }
-        if self.paused_all {
-            self.paused_all = false;
+        if fire {
+            self.emit(t, EventKind::Go { cue: head });
+            self.trigger(head, t, Trig::default());
+        } else {
+            self.emit(
+                t,
+                EventKind::GoIgnored {
+                    reason: "it arrived too late - cue skipped, the next one stands by".into(),
+                },
+            );
         }
-        self.emit(t, EventKind::Go { cue: head });
-        self.trigger(head, t, Trig::default());
         let next = self.after_chain(list, ix);
         self.set_playhead(list, next, t);
         Ok(())

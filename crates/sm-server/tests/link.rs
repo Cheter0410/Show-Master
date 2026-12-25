@@ -110,6 +110,38 @@ async fn backup_follows_the_main() {
     assert!(!backup.state().to_string().contains("show-key"));
 }
 
+/// A GO stuck in the network: the backup does not start the cue any more, but the next GO is right.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_go_only_moves_on() {
+    let (backup, _) = start().await;
+    let link =
+        json!({ "cmd": "set_link", "role": "backup", "key": "show-key", "auto_takeover": false });
+    cmd(&backup, link).await.unwrap();
+    let send = |msg: Value| {
+        let h = backup.clone();
+        async move {
+            let c = runtime::AnyCommand::Sys(runtime::SysCommand::LinkApply { msg });
+            h.command(c, Role::Admin, "link").await.unwrap();
+        }
+    };
+    let ids: Vec<Value> = (0..3)
+        .map(|i| backup.state()["show"]["cue_lists"][0]["cues"][i]["id"].clone())
+        .collect();
+    let head = |h: &Handle| h.state()["playheads"].to_string();
+    let go = |t: f64| json!({ "kind": "cmd", "cmd": { "cmd": "go" }, "run": 1, "t": t });
+    send(json!({ "kind": "ping", "run": 1, "t": 10_000.0 })).await;
+    // Sent 3 s before that ping.
+    send(go(7_000.0)).await;
+    wait("moved on", || head(&backup).contains(&ids[1].to_string())).await;
+    let log = Handle::diagnostics;
+    assert!(log(&backup).contains("s late"), "{}", log(&backup));
+    assert!(!log(&backup).contains("GO cue 1"));
+    // On time again.
+    send(go(10_050.0)).await;
+    wait("next", || head(&backup).contains(&ids[2].to_string())).await;
+    wait("started", || log(&backup).contains("GO cue 2")).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wrong_key_is_refused() {
     let (main, _) = start().await;

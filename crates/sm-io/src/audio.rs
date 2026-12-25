@@ -290,6 +290,11 @@ impl AudioSystem {
         (system, renderer)
     }
 
+    /// Driven by the caller instead of a device, see [`AudioSystem::offline`].
+    pub fn is_offline(&self) -> bool {
+        self.status.backend == "offline"
+    }
+
     /// The open stream reported an error (device unplugged, driver failure).
     pub fn stream_failed(&self) -> bool {
         self.stream.error().is_some()

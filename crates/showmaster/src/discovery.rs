@@ -53,6 +53,7 @@ fn status_json(snap: &Snapshot) -> Value {
         },
         "discovered": s.discovered,
         "lanterns": s.lanterns,
+        "beamweaves": s.beamweaves,
     })
 }
 
@@ -91,6 +92,7 @@ pub fn desired(state: &Value, http_port: Option<u16>) -> (bool, Desired) {
             lantern: None,
             // Lantern players for the Lantern cue's computer list.
             browse_lantern: web_on || advertise,
+            browse_beamweave: web_on || advertise,
         },
     )
 }
@@ -205,7 +207,7 @@ mod tests {
             })
         );
         assert!(d.browse_rtp);
-        assert!(d.browse_lantern);
+        assert!(d.browse_lantern && d.browse_beamweave);
 
         let (on, d) = desired(&state(Some(false), true, false), Some(7400));
         assert!(!on);
@@ -215,7 +217,7 @@ mod tests {
         // nothing advertised, but Lantern players are still looked for.
         let (_, d) = desired(&state(Some(true), false, true), None);
         assert_eq!((d.http_port, d.rtp.is_some()), (None, false));
-        assert!(d.browse_lantern);
+        assert!(d.browse_lantern && d.browse_beamweave);
 
         // RTP-MIDI enabled but the session did not start (port in use).
         let mut s = state(None, true, true);

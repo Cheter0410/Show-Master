@@ -219,6 +219,12 @@ fn single(
                         lantern_rows(ui, &state.lanterns, &mut edit.drafts, id, m, out);
                     });
                 }
+                CueKind::Osc(m) if m.beamweave_action().is_some() => {
+                    let id = cue.id;
+                    grid(("insp_beamweave", id)).show(ui, |ui| {
+                        beamweave_rows(ui, &state.beamweaves, &mut edit.drafts, id, m, out);
+                    });
+                }
                 CueKind::Osc(m) if m.maestro_action().is_some() => {
                     let id = cue.id;
                     grid(("insp_maestro", id)).show(ui, |ui| {
@@ -1843,14 +1849,132 @@ fn lantern_rows(
         );
         ui.end_row();
     }
+    let app = SuiteApp {
+        name: "Lantern",
+        port: sm_core::osc::LANTERN_PORT,
+        found: lanterns,
+    };
+    computer_rows(ui, &app, drafts, id, m, out);
+}
+
+/// A Beamweave cue: what the projections should do, and which computer runs Beamweave.
+fn beamweave_rows(
+    ui: &mut Ui,
+    found: &[crate::model::DiscoveredPeer],
+    drafts: &mut fields::Drafts,
+    id: u64,
+    m: &sm_core::osc::OscMessage,
+    out: &mut Vec<Out>,
+) {
+    use sm_core::osc::BeamweaveAction;
+    let Some(cur) = m.beamweave_action() else {
+        return;
+    };
+    let set = move |a: &BeamweaveAction| {
+        let (address, args) = a.address_args();
+        kind_patch(id, json!({ "address": address, "args": args }))
+    };
+    label(ui, "Beamweave");
+    egui::ComboBox::from_id_salt(("beamweave_action", id))
+        .selected_text(cur.choice())
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for a in BeamweaveAction::all() {
+                let on = a.choice() == cur.choice();
+                if ui.selectable_label(on, a.choice()).clicked() && !on {
+                    out.push(Out::Cmd(set(&a)));
+                }
+            }
+        });
+    ui.end_row();
+    match cur {
+        BeamweaveAction::Scene(s) => {
+            label(ui, "Scene");
+            fields::field(
+                ui,
+                drafts,
+                Id::unique(("beamweave_scene", id)),
+                &s,
+                Opts::new("Number (from 1) or name of the scene in Beamweave", 200.0),
+                out,
+                move |t| match (t.trim(), t.trim().parse::<i64>()) {
+                    ("", _) => Err("Scene: a number or a name".into()),
+                    (_, Ok(n)) if n < 1 => Err("Scene: 1 or more".into()),
+                    (t, _) => Ok(Some(set(&BeamweaveAction::Scene(t.into())))),
+                },
+            );
+            ui.end_row();
+        }
+        BeamweaveAction::Master(level, secs) => {
+            label(ui, "Level (%)");
+            fields::field(
+                ui,
+                drafts,
+                Id::unique(("beamweave_level", id)),
+                &format!("{}", (level * 100.0).round()),
+                Opts::new("Brightness of all projectors, 0 to 100", 80.0).mono(),
+                out,
+                move |t| match t.trim().trim_end_matches('%').trim().parse::<f32>() {
+                    Ok(v) if (0.0..=100.0).contains(&v) => {
+                        Ok(Some(set(&BeamweaveAction::Master(v / 100.0, secs))))
+                    }
+                    _ => Err("Level: 0 to 100".into()),
+                },
+            );
+            ui.end_row();
+            label(ui, "Fade (s)");
+            fields::field(
+                ui,
+                drafts,
+                Id::unique(("beamweave_fade", id)),
+                &format!("{secs}"),
+                Opts::new("Seconds until the level is reached", 80.0).mono(),
+                out,
+                move |t| match t.trim().replace(',', ".").parse::<f32>() {
+                    Ok(v) if (0.0..=3600.0).contains(&v) => {
+                        Ok(Some(set(&BeamweaveAction::Master(level, v))))
+                    }
+                    _ => Err("Fade: 0 to 3600 seconds".into()),
+                },
+            );
+            ui.end_row();
+        }
+        _ => {}
+    }
+    let app = SuiteApp {
+        name: "Beamweave",
+        port: sm_core::osc::BEAMWEAVE_PORT,
+        found,
+    };
+    computer_rows(ui, &app, drafts, id, m, out);
+}
+
+/// A program of the suite that takes OSC and announces itself on the network.
+struct SuiteApp<'a> {
+    name: &'static str,
+    /// Its usual OSC port.
+    port: u16,
+    found: &'a [crate::model::DiscoveredPeer],
+}
+
+/// Which computer runs the program: address, port, and a list of those found.
+fn computer_rows(
+    ui: &mut Ui,
+    app: &SuiteApp,
+    drafts: &mut fields::Drafts,
+    id: u64,
+    m: &sm_core::osc::OscMessage,
+    out: &mut Vec<Out>,
+) {
+    let name = app.name;
     label(ui, "Computer");
     fields::field(
         ui,
         drafts,
-        Id::unique(("lantern_host", id)),
+        Id::unique((app.name, "host", id)),
         &m.host,
         Opts::new(
-            "Where Lantern runs: 127.0.0.1 = this computer, else its IP address or name",
+            &format!("Where {name} runs: 127.0.0.1 = this computer, else its IP address or name"),
             200.0,
         )
         .mono(),
@@ -1858,7 +1982,9 @@ fn lantern_rows(
         move |t| {
             let t = t.trim();
             if t.is_empty() {
-                return Err("Enter 127.0.0.1 or the IP address of the Lantern computer".into());
+                return Err(format!(
+                    "Enter 127.0.0.1 or the IP address of the {name} computer"
+                ));
             }
             Ok(Some(kind_patch(id, json!({ "host": t }))))
         },
@@ -1868,10 +1994,10 @@ fn lantern_rows(
     fields::field(
         ui,
         drafts,
-        Id::unique(("lantern_port", id)),
+        Id::unique((app.name, "port", id)),
         &m.port.to_string(),
         Opts::new(
-            "Lantern's OSC port (Lantern settings, normally 53100)",
+            &format!("{name}'s OSC port ({name} settings, normally {})", app.port),
             80.0,
         )
         .mono(),
@@ -1882,8 +2008,9 @@ fn lantern_rows(
         },
     );
     ui.end_row();
-    // Lantern players announce themselves on the network (mDNS).
-    let found: Vec<(String, String, u16)> = lanterns
+    // They announce themselves on the network (mDNS).
+    let found: Vec<(String, String, u16)> = app
+        .found
         .iter()
         .filter_map(|l| {
             let addr: std::net::SocketAddr = l.addr.parse().ok()?;
@@ -1897,11 +2024,11 @@ fn lantern_rows(
     label(ui, "Network");
     ui.vertical(|ui| {
         let mut picked = None;
-        egui::ComboBox::from_id_salt(("lantern_found", id))
+        egui::ComboBox::from_id_salt((app.name, "found", id))
             .selected_text(match (current, local) {
                 (Some((name, _, _)), _) => name.clone(),
                 (None, true) => "This computer".to_string(),
-                (None, false) => "Pick a Lantern…".to_string(),
+                (None, false) => "Pick a computer…".to_string(),
             })
             .width(200.0)
             .show_ui(ui, |ui| {
@@ -1926,13 +2053,13 @@ fn lantern_rows(
         }
         let (text, color) = match (current, local) {
             (Some(_), _) => ("Found on the network".to_string(), theme::NEXT),
-            (None, true) => ("Lantern on this computer".to_string(), theme::MUTED),
+            (None, true) => (format!("{name} on this computer"), theme::MUTED),
             (None, false) if found.is_empty() => (
-                "No Lantern found on the network right now (it may still be off)".to_string(),
+                format!("No {name} found on the network right now (it may still be off)"),
                 theme::WARN,
             ),
             (None, false) => (
-                "Not among the Lanterns found right now".to_string(),
+                "Not among the computers found right now".to_string(),
                 theme::WARN,
             ),
         };

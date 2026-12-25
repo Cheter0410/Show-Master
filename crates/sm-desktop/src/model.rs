@@ -48,6 +48,8 @@ pub struct UiState {
     pub inputs: InputsInfo,
     /// Lantern players found on the network (`addr` = OSC `ip:port`).
     pub lanterns: Vec<DiscoveredPeer>,
+    /// Beamweave computers found on the network (`addr` = OSC `ip:port`).
+    pub beamweaves: Vec<DiscoveredPeer>,
     /// Pulse, the network monitor (`None` in older state documents).
     pub pulse: Option<PulseInfo>,
 }

@@ -326,3 +326,8 @@ revidieren lassen.
 - 2026-12-24: Speichern und Autosave laufen auf einem eigenen Thread (`saver.rs`); die Antwort auf „Speichern“ kommt erst, wenn die Datei geschrieben ist. „Speichern unter“ und Medien sammeln bleiben auf dem Befehls-Thread, weil danach die Pfade im Dokument geändert werden.
 - 2026-12-24: Cues, die sich ohne Zeitverlust gegenseitig starten, werden nach 10 000 Ereignissen in einem Schritt gestoppt und gemeldet.
 - 2026-12-24: MIDI-Ausgänge werden neu geöffnet, sobald sich die Liste der System-Ports ändert (Blick alle paar Sekunden), nicht durch Wiederholen beim Senden: So stört ein fehlender Port das Timing der anderen nicht.
+- 2026-12-25: Beamweave-Cue wie der Lantern-Cue: ein OSC-Cue an `/beamweave/<befehl>` (UDP 9000), Rechnerliste über `_beamweave._udp`. Szene als Nummer oder Name; reine Zahlen gehen als Zahl hinaus.
+- 2026-12-25: Verspätetes GO auf dem Backup (> 500 ms, `link::LATE`): Cue überspringen, Playhead weiter. Die Verspätung ergibt sich aus der Sendezeit in jeder Nachricht gegen die schnellste Nachricht der letzten Minute, die Uhren der Rechner müssen nicht übereinstimmen. Andere Befehle (Stop, PANIC, Pause) gelten auch verspätet.
+- 2026-12-25: GO hebt die Pause auf (auch den mitpausierten Timecode). Neue Steuerungs-PIN meldet alle Geräte ab, auch gekoppelte.
+- 2026-12-25: Steht die Uhr des Audiogeräts (abgezogen oder > 1 s still), zählt die Wanduhr weiter (`Still` in `sm-io/hub.rs`). Audio-Befehle rechnen die überbrückte Zeit wieder heraus, damit eine wiederkehrende Ausgabe nicht versetzt läuft.
+- 2026-12-25: OSC mit Wert 0 löst nichts aus (Taster senden beim Loslassen 0), außer die 0 ist der Wert selbst (Pegel, Zeit, Cue-Nummer).

@@ -99,7 +99,7 @@ Eine neue Version veröffentlichen: siehe [`docs/release-anleitung.md`](docs/rel
 
 - **Cue-Liste mit Playhead.** GO feuert den Cue am Playhead („NEXT“) und rückt weiter. GO ist
   gegen Doppelauslösung entprellt. Alles, was ein GO gemeinsam startet, beginnt auf demselben Sample.
-- **Cue-Typen:** Audio, Fade, MIDI (inkl. SysEx und MSC), OSC (an Pult, QLab, Resolume, Companion …), HTTP (Beamer, Steckdosen, Web-APIs), Music (Apple Music oder Spotify für Pre-/Aftershow-Musik, nur macOS), Maestro (Song der Setlist starten, GO, Stop, PANIC – per OSC an Maestro), Timecode, Control (Start/Stop/Pause/Resume/
+- **Cue-Typen:** Audio, Fade, MIDI (inkl. SysEx und MSC), OSC (an Pult, QLab, Resolume, Companion …), HTTP (Beamer, Steckdosen, Web-APIs), Music (Apple Music oder Spotify für Pre-/Aftershow-Musik, nur macOS), Lantern (Präsentation: GO, Folie, Blackout), Beamweave (Projektionen: GO, Szene, Blackout, Helligkeit), Maestro (Song der Setlist starten, GO, Stop, PANIC – per OSC an Maestro), Timecode, Control (Start/Stop/Pause/Resume/
   Load-to-Time/Arm/Disarm/GoTo/Reset), Group (parallel, Playlist, Random), Memo.
 - **Probe:** Modus REHEARSAL zwischen EDIT und LIVE – Ansicht wie Live, nur Schnellbearbeitung, der Timecode springt mit, wenn man in Audio-Cues springt (berechnet aus der Show). Probe-Leiste mit ±5/±10 s, Nochmal, Von vorn, Marker setzen und Marker-Sprüngen (mit Vorlauf), Pause samt Timecode, Probe-Notizen mit Zeit, Cue und Position. Test-Listen (Testtöne, Soundcheck) sind im Live-Modus ausgeblendet und gesperrt.
 - **Kopieren / Einfügen / Vorlagen:** Cues mit Strg/Cmd+C kopieren und in derselben oder einer anderen
