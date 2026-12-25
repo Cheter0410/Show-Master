@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1
+
+- Tests only, the program is unchanged: the test "undo after moving media" waited for the wrong state and
+  failed on Linux.
+
 ## 1.9.0
 
 New look

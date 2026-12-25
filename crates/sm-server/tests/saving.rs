@@ -146,6 +146,10 @@ async fn undo_after_save_as_and_moving_media_finds_the_audio() {
     .await;
     assert!(song(&h).exists(), "after save as: {:?}", song(&h));
     rename_first(&h, "Two").await;
+    wait("renamed", || {
+        h.state()["show"]["cue_lists"][0]["cues"][0]["name"] == "Two"
+    })
+    .await;
     let to = dir.path().join("third/Show.smshow");
     cmd(
         &h,
