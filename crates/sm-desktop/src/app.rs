@@ -1426,6 +1426,7 @@ impl App {
         crate::pulse_notice::show(self, &ctx);
         crate::setup::show(self, &ctx);
         crate::live::rehearsal::windows(self, &ctx);
+        crate::live::light::window(self, &ctx);
         if let Some(t) = self.to_clipboard.take() {
             ctx.copy_text(t);
         }

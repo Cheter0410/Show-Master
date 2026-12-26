@@ -15,8 +15,8 @@
 use crate::chase::{ChaseStep, Chaser, TcObservation, TcStatus};
 use crate::db_to_lin;
 use crate::model::{
-    AudioCue, ContinueMode, ControlAction, Crosspoint, Cue, CueId, CueKind, Curve, GroupMode,
-    ListId, Loop, PanicMessage, Show, TcAction, TcJumpPolicy, TcMode, TcSource,
+    AudioCue, ContinueMode, ControlAction, Crosspoint, Cue, CueId, CueKind, Curve, FadeCue,
+    GroupMode, ListId, Loop, PanicMessage, Show, TcAction, TcJumpPolicy, TcMode, TcSource,
 };
 use serde::{Deserialize, Serialize};
 use sm_timecode::{TcTransport, Timecode};
@@ -455,6 +455,8 @@ struct Inst {
     spare: Option<VoiceId>,
     /// Where the current segment's voice started: (offset after the pre-wait, file seconds).
     origin: (u64, f64),
+    /// Levels moved by fade cues.
+    faded: FadedMix,
 }
 
 /// Where the loop ends of a looping voice fall, exactly: the `k`-th loop end is
@@ -475,6 +477,64 @@ struct LoopRt {
     /// Next loop end the timecode jumps back at (when `tc`).
     next: u64,
     tc: bool,
+}
+
+/// A level a fade cue moved: the same ramp the mixer plays, kept on the cue's own timeline
+/// (it stands still while the cue is paused, as the mixer's does).
+#[derive(Clone, Copy, Debug)]
+struct Faded {
+    from: f32,
+    to: f32,
+    /// Where it began (frames of `Inst::local`).
+    at: u64,
+    frames: u64,
+    curve: Curve,
+}
+
+impl Faded {
+    fn left(&self, local: u64) -> u64 {
+        (self.at + self.frames).saturating_sub(local)
+    }
+
+    fn level(&self, local: u64) -> f32 {
+        if self.left(local) == 0 {
+            return self.to;
+        }
+        let x = (local.saturating_sub(self.at) as f64 / self.frames as f64) as f32;
+        self.curve.gain(self.from, self.to, x)
+    }
+
+    /// What is left of it, for a cue that goes on at `new` on its timeline.
+    fn moved(&self, local: u64, new: u64) -> Self {
+        Self {
+            from: self.level(local),
+            at: new,
+            frames: self.left(local),
+            ..*self
+        }
+    }
+}
+
+/// What fade cues did to a playing audio cue. Every further voice of the cue (after a jump,
+/// after a loop) starts with it; without it the cue would be back at its own level.
+#[derive(Clone, Debug, Default)]
+struct FadedMix {
+    level: Option<Faded>,
+    /// (source, output, level)
+    points: Vec<(u16, u16, Faded)>,
+}
+
+impl FadedMix {
+    fn moved(&self, local: u64, new: u64) -> Self {
+        Self {
+            level: self.level.map(|f| f.moved(local, new)),
+            points: self
+                .points
+                .iter()
+                .map(|(s, o, f)| (*s, *o, f.moved(local, new)))
+                .collect(),
+        }
+    }
 }
 
 impl LoopRt {
@@ -661,6 +721,9 @@ pub struct Engine {
     tc_next_k: u64,
     tc_pos_fired: bool,
     tc_paused_by_transport: bool,
+    /// The timecode was started by a cue of a test list (a test run on the light console):
+    /// it must not run on into the show.
+    tc_from_test: bool,
     tc_triggers: Vec<(u64, CueId, ListId)>,
     /// External timecode follower (`timecode.source == external`).
     chase: Option<Chaser>,
@@ -708,6 +771,7 @@ impl Engine {
             tc_next_k: 0,
             tc_pos_fired: false,
             tc_paused_by_transport: false,
+            tc_from_test: false,
             tc_triggers: Vec::new(),
             chase: None,
             chase_key: None,
@@ -764,6 +828,9 @@ impl Engine {
             for id in test {
                 self.stop_inst(id, t, self.fr(0.05), false, true);
             }
+            if self.tc_from_test && self.tc.running {
+                self.tc_action(&TcAction::Stop, t);
+            }
         }
         self.rebuild_tc_triggers();
     }
@@ -790,13 +857,14 @@ impl Engine {
     }
 
     /// Restart a playing cue at action offset `time` (seconds). It stays what it was: a child
-    /// of its group, and paused if it was paused (`keep_paused`).
-    fn seek_running(&mut self, cue: CueId, time: f64, t: u64, keep_paused: bool) {
-        let Some((id, parent, paused)) = self
+    /// of its group, paused if it was paused (`keep_paused`), and at the level fade cues took
+    /// it to (a fade still running goes on) - except from its very start (`fresh`).
+    fn seek_running(&mut self, cue: CueId, time: f64, t: u64, keep_paused: bool, fresh: bool) {
+        let Some((id, parent, paused, faded, local)) = self
             .insts
             .iter()
             .find(|i| i.cue == cue && i.started)
-            .map(|i| (i.id, i.parent, i.paused))
+            .map(|i| (i.id, i.parent, i.paused, i.faded.clone(), i.local_at(t)))
         else {
             return;
         };
@@ -813,6 +881,9 @@ impl Engine {
             }
             return;
         };
+        if let Some(i) = self.insts.iter_mut().find(|i| i.id == new && !fresh) {
+            i.faded = faded.moved(local, i.local);
+        }
         if paused && keep_paused {
             self.start_paused(new, t);
         } else if self.paused_all && !self.insts.iter().any(|i| i.paused) {
@@ -923,6 +994,10 @@ impl Engine {
                 master: Some(gain),
                 crosspoints,
             });
+            // The edited level counts from here on.
+            if let Some(i) = self.insts.iter_mut().find(|i| i.voice == Some(voice)) {
+                i.faded = FadedMix::default();
+            }
         }
         let gone: Vec<u64> = self
             .insts
@@ -1226,6 +1301,7 @@ impl Engine {
             skip: Vec::new(),
             spare: None,
             origin: (0, 0.0),
+            faded: FadedMix::default(),
         });
         self.emit(t, EventKind::CueTriggered { cue: cue_id });
         Some(id)
@@ -1669,12 +1745,7 @@ impl Engine {
                 let i = &mut self.insts[ix];
                 let old = i.voice.replace(next);
                 i.old_voice = old.map(|v| (v, t + xfade + 1));
-                self.actions.push(Action::StartVoice {
-                    voice: next,
-                    at: t,
-                    fade_in_frames: xfade,
-                    curve: Curve::EqualPower,
-                });
+                self.start_voice(ix, next, t, xfade, Curve::EqualPower);
                 if let Some(v) = old {
                     self.actions.push(Action::StopVoice {
                         voice: v,
@@ -1896,12 +1967,7 @@ impl Engine {
         let old = i.voice.replace(next);
         i.old_voice = old.map(|v| (v, t + xfade + 1));
         let pre = i.pre;
-        self.actions.push(Action::StartVoice {
-            voice: next,
-            at: t,
-            fade_in_frames: xfade,
-            curve: Curve::Linear,
-        });
+        self.start_voice(ix, next, t, xfade, Curve::Linear);
         if let Some(v) = old {
             self.actions.push(Action::StopVoice {
                 voice: v,
@@ -1912,6 +1978,94 @@ impl Engine {
             });
         }
         self.next_segment(ix, t, at - pre, lp.le - h_src, len);
+    }
+
+    /// Start a voice of instance `ix`, at the levels fade cues have brought the cue to.
+    fn start_voice(&mut self, ix: usize, voice: VoiceId, t: u64, fade_in: u64, curve: Curve) {
+        let (faded, local) = {
+            let i = &self.insts[ix];
+            (i.faded.clone(), i.local_at(t))
+        };
+        let fade = |frames, curve, master, crosspoints| Action::FadeVoice {
+            voice,
+            at: t,
+            frames,
+            curve,
+            master,
+            crosspoints,
+        };
+        // Before the start: not one block may play at the cue's own level.
+        if faded.level.is_some() || !faded.points.is_empty() {
+            let points = &faded.points;
+            self.actions.push(fade(
+                0,
+                Curve::Linear,
+                faded.level.map(|f| f.level(local)),
+                points
+                    .iter()
+                    .map(|(s, o, f)| (*s, *o, f.level(local)))
+                    .collect(),
+            ));
+        }
+        self.actions.push(Action::StartVoice {
+            voice,
+            at: t,
+            fade_in_frames: fade_in,
+            curve,
+        });
+        // Fades still running go on.
+        if let Some(f) = faded.level.filter(|f| f.left(local) > 0) {
+            self.actions
+                .push(fade(f.left(local), f.curve, Some(f.to), Vec::new()));
+        }
+        for (s, o, f) in faded.points.iter().filter(|(_, _, f)| f.left(local) > 0) {
+            self.actions
+                .push(fade(f.left(local), f.curve, None, vec![(*s, *o, f.to)]));
+        }
+    }
+
+    /// Remember on the playing audio cues of `target` where a fade cue takes them.
+    fn note_fade(&mut self, target: CueId, t: u64, f: &FadeCue, points: &[(u16, u16, f32)]) {
+        let frames = self.fr(f.duration);
+        for id in self.family(target) {
+            let Some(ix) = self.idx(id) else { continue };
+            let i = &self.insts[ix];
+            let Some(CueKind::Audio(a)) = self.show.cue(i.cue).map(|c| &c.kind) else {
+                continue;
+            };
+            if i.voice.is_none() {
+                continue;
+            }
+            let at = i.local_at(t);
+            let ramp = |from: f32, to: f32| Faded {
+                from,
+                to,
+                at,
+                frames,
+                curve: f.curve,
+            };
+            let mut faded = i.faded.clone();
+            if let Some(db) = f.gain_db {
+                let from = faded
+                    .level
+                    .map_or_else(|| db_to_lin(a.gain_db), |l| l.level(at));
+                faded.level = Some(ramp(from, db_to_lin(db)));
+            }
+            let own = self.matrix(&a.effective_routing(self.show.patch.outputs.len()));
+            for &(s, o, to) in points {
+                match faded.points.iter_mut().find(|p| (p.0, p.1) == (s, o)) {
+                    Some(p) => p.2 = ramp(p.2.level(at), to),
+                    None => {
+                        let from = own
+                            .iter()
+                            .rfind(|p| (p.0, p.1) == (s, o))
+                            .map_or(0.0, |p| p.2);
+                        faded.points.push((s, o, ramp(from, to)));
+                    }
+                }
+            }
+            self.insts[ix].faded = faded;
+        }
     }
 
     fn alloc_voice(&mut self) -> VoiceId {
@@ -1967,12 +2121,7 @@ impl Engine {
                 };
                 self.standby_dirty = true;
                 let fade_in = if offset == 0 { self.fr(a.fade_in) } else { 0 };
-                self.actions.push(Action::StartVoice {
-                    voice,
-                    at: t,
-                    fade_in_frames: fade_in,
-                    curve: a.fade_curve,
-                });
+                self.start_voice(ix, voice, t, fade_in, a.fade_curve);
                 let rate = self.file_rate(a);
                 let src = |secs: f64| (secs.max(0.0) * rate as f64).round() as u64;
                 let s0 = src(a.start);
@@ -2028,6 +2177,7 @@ impl Engine {
                 let frames = self.fr(f.duration);
                 let crosspoints = self.matrix(&f.crosspoints);
                 let master = f.gain_db.map(db_to_lin);
+                self.note_fade(target, t, f, &crosspoints);
                 for voice in self.voices_of(target) {
                     self.actions.push(Action::FadeVoice {
                         voice,
@@ -2105,6 +2255,10 @@ impl Engine {
             CueKind::Timecode(tc) => {
                 self.insts[ix].action_done = true;
                 self.tc_action(&tc.tc, t);
+                let list = self.insts[ix].list;
+                if self.show.list(list).is_some_and(|l| l.test) {
+                    self.tc_from_test = true;
+                }
             }
             CueKind::Control(c) => {
                 self.insts[ix].action_done = true;
@@ -2587,6 +2741,10 @@ impl Engine {
     }
 
     fn tc_action(&mut self, action: &TcAction, t: u64) {
+        // Paused and resumed it is still the test's timecode.
+        if !matches!(action, TcAction::Pause | TcAction::Resume) {
+            self.tc_from_test = false;
+        }
         if self.chase.is_some() {
             self.tc_action_external(action, t);
             return;
@@ -2767,6 +2925,7 @@ impl Engine {
             anchor_frame: frame % rate.frames_per_day(),
         };
         self.tc = new;
+        self.tc_from_test = false;
         self.tc_next_k = 0;
         self.tc_pos_fired = false;
         self.tc_paused_by_transport = false;
@@ -3249,7 +3408,7 @@ impl Engine {
                 self.no_jumps_in_live()?;
                 self.remember_jump(cue, time);
                 if self.insts.iter().any(|i| i.cue == cue && i.started) {
-                    self.seek_running(cue, time, t, true);
+                    self.seek_running(cue, time, t, true, time <= 0.0);
                 } else {
                     self.load_cue(cue, time.max(0.0), t);
                 }
@@ -3266,7 +3425,7 @@ impl Engine {
                     (m.time - a.start.max(0.0) - self.show.settings.preroll.max(0.0)).max(0.0);
                 self.remember_jump(cue, time);
                 if self.insts.iter().any(|i| i.cue == cue && i.started) {
-                    self.seek_running(cue, time, t, true);
+                    self.seek_running(cue, time, t, true, false);
                     return Ok(());
                 }
                 self.load_cue(cue, time, t);
@@ -3290,7 +3449,7 @@ impl Engine {
                 let now = self.audio_pos(cue).ok_or("the cue is not playing")?;
                 let time = (now + seconds).max(0.0);
                 self.remember_jump(cue, time);
-                self.seek_running(cue, time, t, true);
+                self.seek_running(cue, time, t, true, false);
                 Ok(())
             }
             Command::Again { cue } => {
@@ -3303,7 +3462,7 @@ impl Engine {
                 let time = self.last_jump.get(&cue).map_or(0.0, |f| self.secs(*f));
                 if self.insts.iter().any(|i| i.cue == cue && i.started) {
                     // "Again" plays, also out of a pause.
-                    self.seek_running(cue, time, t, false);
+                    self.seek_running(cue, time, t, false, time <= 0.0);
                 } else {
                     self.load_cue(cue, time, t);
                     self.trigger(cue, t, Trig::default())

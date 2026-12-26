@@ -5,6 +5,7 @@
 //! and [`midi::MidiSink`].
 
 pub mod audio;
+pub mod channel_test;
 pub mod clock;
 pub mod http_out;
 pub mod inputs;

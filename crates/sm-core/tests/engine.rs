@@ -2252,3 +2252,216 @@ fn a_reopened_audio_output_keeps_the_place_in_the_show() {
     e.command(Command::Go { list: None }).unwrap();
     assert_eq!(starts(&e.drain_actions())[0].0, ready[0].0);
 }
+
+/// The level a voice plays after the last of its fades has run out, as the mixer sees it.
+fn level_after(actions: &[Action], voice: VoiceId) -> Option<f32> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::FadeVoice {
+                voice: v,
+                master: Some(m),
+                ..
+            } if *v == voice => Some(*m),
+            _ => None,
+        })
+        .next_back()
+}
+
+fn faded_song(duration: f64, stop: bool) -> (Engine, CueId) {
+    let mut b = B::new();
+    let a = b.cue(audio(60.0));
+    b.cue(CueKind::Fade(FadeCue {
+        target: Some(a),
+        duration,
+        gain_db: Some(-20.0),
+        curve: Curve::Linear,
+        stop_target: stop,
+        ..FadeCue::default()
+    }));
+    let mut e = b.engine();
+    e.set_rehearsal(true);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(10 * u64::from(SR));
+    e.command(Command::Go { list: None }).unwrap();
+    (e, a)
+}
+
+#[test]
+fn a_jump_keeps_the_level_a_fade_cue_set() {
+    let sr = u64::from(SR);
+    let (mut e, a) = faded_song(2.0, false);
+    e.advance(20 * sr);
+    e.drain_actions();
+    for cmd in [
+        Command::Nudge {
+            cue: None,
+            seconds: -10.0,
+        },
+        Command::Nudge {
+            cue: None,
+            seconds: 5.0,
+        },
+        Command::SeekCue { cue: a, time: 3.0 },
+        Command::Again { cue: None },
+    ] {
+        e.command(cmd.clone()).unwrap();
+        let acts = e.drain_actions();
+        let (voice, _) = starts(&acts)[0];
+        // Set before the voice starts, so nothing is heard at the old level.
+        let fade = acts
+            .iter()
+            .position(|x| matches!(x, Action::FadeVoice { voice: v, frames: 0, .. } if *v == voice))
+            .unwrap_or_else(|| panic!("{cmd:?}: no level for the new voice"));
+        let start = acts
+            .iter()
+            .position(|x| matches!(x, Action::StartVoice { voice: v, .. } if *v == voice))
+            .unwrap();
+        assert!(fade < start);
+        assert!((level_after(&acts, voice).unwrap() - 0.1).abs() < 1e-4);
+    }
+    // From the start the song plays as if it had been started anew.
+    e.command(Command::SeekCue { cue: a, time: 0.0 }).unwrap();
+    let acts = e.drain_actions();
+    assert_eq!(level_after(&acts, starts(&acts)[0].0), None);
+}
+
+#[test]
+fn a_jump_during_a_fade_lets_the_fade_go_on() {
+    let sr = u64::from(SR);
+    let (mut e, _) = faded_song(4.0, true);
+    e.advance(11 * sr);
+    e.drain_actions();
+    e.command(Command::Nudge {
+        cue: None,
+        seconds: 5.0,
+    })
+    .unwrap();
+    let acts = e.drain_actions();
+    let (voice, _) = starts(&acts)[0];
+    let fades: Vec<(u64, f32)> = acts
+        .iter()
+        .filter_map(|x| match x {
+            Action::FadeVoice {
+                voice: v,
+                frames,
+                master: Some(m),
+                ..
+            } if *v == voice => Some((*frames, *m)),
+            _ => None,
+        })
+        .collect();
+    // A quarter of the way from 1.0 to 0.1, then the other three seconds.
+    assert_eq!(fades.len(), 2);
+    assert!((fades[0].1 - 0.775).abs() < 1e-3, "{fades:?}");
+    assert_eq!(fades[1].0, 3 * sr);
+    assert!((fades[1].1 - 0.1).abs() < 1e-4);
+    // And the fade cue still stops the song at its end.
+    e.advance(14 * sr);
+    assert!(e
+        .drain_actions()
+        .iter()
+        .any(|x| matches!(x, Action::StopVoice { voice: v, .. } if *v == voice)));
+}
+
+#[test]
+fn a_jump_keeps_faded_routing_and_a_pause() {
+    let sr = u64::from(SR);
+    let mut b = B::new();
+    let a = b.cue(audio(60.0));
+    b.cue(CueKind::Fade(FadeCue {
+        target: Some(a),
+        duration: 1.0,
+        gain_db: None,
+        crosspoints: vec![Crosspoint {
+            src: 0,
+            out: 1,
+            db: -6.0,
+        }],
+        stop_target: false,
+        ..FadeCue::default()
+    }));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(sr);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(5 * sr);
+    e.command(Command::PauseCue { cue: a }).unwrap();
+    e.drain_actions();
+    e.command(Command::SeekCue { cue: a, time: 30.0 }).unwrap();
+    let acts = e.drain_actions();
+    let (voice, _) = starts(&acts)[0];
+    assert!(acts.iter().any(|x| matches!(x,
+        Action::FadeVoice { voice: v, frames: 0, master: None, crosspoints, .. }
+            if *v == voice && crosspoints.len() == 1
+                && crosspoints[0].0 == 0 && crosspoints[0].1 == 1
+                && (crosspoints[0].2 - 0.501).abs() < 0.01)));
+    assert!(e.snapshot().active.iter().any(|c| c.cue == a && c.paused));
+}
+
+/// A fade during a loop holds when the loop is left: the audio after it is a new voice.
+#[test]
+fn a_fade_in_a_loop_holds_after_the_loop() {
+    let sr = u64::from(SR);
+    let mut b = B::new();
+    let c = b.cue(two_loops(|l, i| {
+        if i == 0 {
+            l.immediate = true;
+            // The GO is for the fade cue.
+            l.release_on_go = false;
+            l.crossfade = 0.5;
+        }
+    }));
+    b.cue(CueKind::Fade(FadeCue {
+        target: Some(c),
+        duration: 0.5,
+        gain_db: Some(-20.0),
+        stop_target: false,
+        ..FadeCue::default()
+    }));
+    let mut e = b.engine();
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(sr);
+    e.command(Command::Go { list: None }).unwrap();
+    e.advance(5 * sr + sr / 4);
+    e.drain_actions();
+    e.command(Command::ReleaseLoop { cue: c, name: None })
+        .unwrap();
+    let acts = e.drain_actions();
+    let (voice, _) = starts(&acts)[0];
+    assert!((level_after(&acts, voice).unwrap() - 0.1).abs() < 1e-4);
+}
+
+/// A light test run by timecode: its timecode does not run on into the show, the show's does.
+#[test]
+fn timecode_of_a_test_list_stops_with_live() {
+    let run = |test: bool| {
+        let mut b = B::new();
+        let mut cue = b.child(CueKind::Timecode(TimecodeCue {
+            tc: TcAction::StartFrom {
+                from: Timecode::new(20, 0, 0, 0),
+            },
+        }));
+        cue.name = "Test run".into();
+        let id = cue.id;
+        let list = b.0.alloc_id();
+        b.0.cue_lists.push(CueList {
+            id: list,
+            test,
+            light: test,
+            cues: vec![cue],
+            ..CueList::default()
+        });
+        let mut e = b.engine();
+        e.command(Command::StartCue { cue: id }).unwrap();
+        e.advance(u64::from(SR));
+        assert!(e.snapshot().tc.running);
+        e.set_live(true);
+        (
+            e.snapshot().tc.running,
+            e.command(Command::StartCue { cue: id }).is_err(),
+        )
+    };
+    assert_eq!(run(true), (false, true));
+    assert!(run(false).0);
+}

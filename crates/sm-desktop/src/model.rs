@@ -407,6 +407,18 @@ pub struct Tick {
     pub underruns: u64,
     pub voices: usize,
     pub alarms: Vec<String>,
+    pub channel_test: Option<ChannelTest>,
+}
+
+/// The output test of Rehearsal mode, while it runs.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ChannelTest {
+    /// Which output (from 1); 0 = being prepared.
+    pub output: usize,
+    pub name: String,
+    /// The subwoofer noise.
+    pub sub: bool,
 }
 
 impl Tick {

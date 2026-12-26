@@ -460,7 +460,9 @@ fn add_row(app: &mut App, ui: &mut egui::Ui, out: &mut Vec<Out>) {
             ui.spacing_mut().item_spacing.x = 2.0;
             for l in lists {
                 let on = current == Some(l.id);
-                let title = if l.test {
+                let title = if l.light {
+                    format!("{} · REHEARSAL", l.name)
+                } else if l.test {
                     format!("{} · TEST", l.name)
                 } else {
                     l.name.clone()
@@ -543,6 +545,7 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
     let several = lists.len() > 1;
     let mut dialog = None;
     let mut toggle = None;
+    let mut light = false;
     btn::menu(ui, button(Icon::List, "Lists").quiet(), |ui| {
         if ui.button("New cue list…").clicked() {
             dialog = Some(ListDialog::New(format!("List {}", lists.len() + 1)));
@@ -570,8 +573,19 @@ fn lists_menu(app: &mut App, ui: &mut egui::Ui) {
                 toggle = Some((c, test));
             }
         }
+        ui.separator();
+        if ui
+            .button("Light buttons…")
+            .on_hover_text("Work light, test runs: buttons for the lighting console in Rehearsal")
+            .clicked()
+        {
+            light = true;
+        }
     })
-    .on_hover_text("Add, rename or delete cue lists");
+    .on_hover_text("Add, rename or delete cue lists; light buttons");
+    if light {
+        app.live.light_window = true;
+    }
     if let Some((list, test)) = toggle {
         app.cmd(json!({ "cmd": "update_list", "list": list, "patch": { "test": test } }));
     }

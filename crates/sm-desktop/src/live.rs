@@ -33,10 +33,14 @@
 //! +-----------------------------------------------------+
 //! ```
 
+#[path = "live_checks.rs"]
+mod checks;
 #[path = "live_clocks.rs"]
 pub mod clocks;
 #[path = "live_cues.rs"]
 pub mod cues;
+#[path = "live_light.rs"]
+pub mod light;
 #[path = "live_meters.rs"]
 pub mod meters;
 #[path = "live_rehearsal.rs"]
@@ -74,6 +78,12 @@ pub struct LiveState {
     pub note_draft: Option<String>,
     /// The rehearsal notes window is open.
     pub notes_window: bool,
+    /// Rehearsal: the Checks tab is in front instead of a cue list.
+    pub checks: bool,
+    /// The light buttons window is open.
+    pub light_window: bool,
+    /// The light button being written.
+    pub light_draft: light::Draft,
 }
 
 /// Panes of the tools strip in the narrow layout.
@@ -99,6 +109,9 @@ impl Default for LiveState {
             tools_tab: None,
             note_draft: None,
             notes_window: false,
+            checks: false,
+            light_window: false,
+            light_draft: Default::default(),
         }
     }
 }
@@ -301,6 +314,8 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     card(ui, rect, hc);
     let mut ui = child(ui, rect.shrink(6.0), "live_cue_zone");
     let list = app.current_list();
+    let rehearsal = app.is_rehearsal();
+    let checks = rehearsal && app.live.checks;
     // Header: list tabs, state, follow toggle.
     ui.horizontal(|ui| {
         ui.set_height(28.0);
@@ -312,11 +327,13 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
             .cue_lists
             .iter()
             .filter(|l| !(app.is_live() && l.test))
+            // The light list is the buttons of the Checks tab.
+            .filter(|l| !l.light || Some(l.id) == list)
             .collect();
         let mut chosen = None;
-        if lists.len() > 1 {
+        if lists.len() > 1 || rehearsal {
             for l in &lists {
-                let on = Some(l.id) == list;
+                let on = Some(l.id) == list && !checks;
                 if crate::edit::tab(ui, on, &l.name, &l.name).clicked() {
                     chosen = Some(l.id);
                 }
@@ -326,6 +343,17 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         }
         if let Some(id) = chosen {
             app.view.list = Some(id);
+            app.live.checks = false;
+        }
+        if rehearsal {
+            // A test that plays shows, whichever tab is in front.
+            let text = match app.client.tick.channel_test {
+                Some(_) => "Checks · playing",
+                None => "Checks",
+            };
+            if crate::edit::tab(ui, checks, text, "Checks").clicked() {
+                app.live.checks = true;
+            }
         }
         if app.client.state.paused_all {
             ui.label(
@@ -335,6 +363,9 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
                     .color(Color32::BLACK)
                     .background_color(theme::PAUSED),
             );
+        }
+        if checks {
+            return;
         }
         if let Some(l) = list {
             if app.client.state.playhead(l).is_none() {
@@ -374,6 +405,10 @@ fn cue_zone(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         });
     });
     ui.add_space(4.0);
+    if checks {
+        checks::show(app, &mut ui);
+        return;
+    }
     let input = cues::CueWindowInput {
         state: &app.client.state,
         tick: &app.client.tick,

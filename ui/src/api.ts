@@ -224,6 +224,8 @@ export interface CueList {
   cues: Cue[];
   /** test list: playable in Edit / rehearsal, hidden and blocked in Live */
   test?: boolean;
+  /** test list whose cues are the light buttons of rehearsal */
+  light?: boolean;
 }
 
 export interface AudioSettings {
@@ -496,6 +498,8 @@ export interface Tick {
   underruns: number;
   voices: number;
   alarms: string[];
+  /** output test of rehearsal while it runs; output 0 = being prepared */
+  channel_test?: { output: number; name: string; sub: boolean } | null;
 }
 
 // ---------- websocket ----------
@@ -575,6 +579,7 @@ export type Command =
   | { cmd: "set_mode"; mode: Mode; force?: boolean }
   | { cmd: "add_marker"; cue?: number }
   | { cmd: "rehearsal_note"; text: string }
+  | { cmd: "channel_test"; on?: boolean }
   | { cmd: "update_note"; id: number; done?: boolean; text?: string }
   | { cmd: "delete_note"; id: number }
   | { cmd: "run_preflight" | "collect_media" | "clear_log" | "check_update" | "install_update" }

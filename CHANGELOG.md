@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.11.0
+
+- New tab **Checks** next to the cues, in Rehearsal only (also on the tablet), for what is tried out before a show.
+- **Output test** on that tab: every output says its name, "Front Left" and
+  "Front Right" with two outputs, the names of the patch with more. The front outputs add a subwoofer test: "This is a
+  subwoofer test", then 5 seconds of brown noise with a high cut at 100 Hz. The computer speaks each name once and
+  keeps it for all shows. Blocked in Live: switching to Live ends a running test, and no test starts while cues play.
+- **Light buttons** on that tab: work light, a test run or anything else programmed on
+  the lighting console, at one press. By network (grandMA3, ETC Eos, ChamSys MagicQ, any OSC message), MIDI Show
+  Control or timecode. Add them in Edit: Lists > Light buttons… Blocked in Live; a timecode started this way stops there.
+- Fix: a fade cue keeps its effect when you jump in the song (-10 s, +5 s, markers, Again). A fade that is still
+  running goes on. Only "From start" plays the song at its own level again.
+- Fix: a fade during a loop holds after the loop, also in Live. The song came back at its own level.
+- iPad: the rehearsal bar is at the top across the full width; it left a gap at the bottom.
+- The rehearsal bar scrolls when a song has many markers, instead of drawing over itself.
+
 ## 1.10.1
 
 - **Linux:** runs on Ubuntu 22.04 and newer (and other distributions from glibc 2.31 on), not only on the newest

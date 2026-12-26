@@ -892,3 +892,69 @@ fn rehearsal_mode_bar_jumps_and_takes_notes() {
             && s["show"]["rehearsal_notes"][0]["cue_label"] == "1 Song"
     });
 }
+
+/// Light buttons are added in Edit and pressed in Rehearsal; the output test starts and stops
+/// there; Live has neither.
+#[test]
+fn light_buttons_and_output_test() {
+    let env = Env::demo();
+    let mut h = harness(&env);
+    h.state_mut().live.light_window = true;
+    settle(&mut h);
+    let fill = |h: &mut Harness<'static, App>, field: &str, text: &str| {
+        h.get_by_label(field).click();
+        settle(h);
+        h.get_by_label(field).type_text(text);
+        settle(h);
+    };
+    fill(&mut h, "Light button name", "Work light");
+    h.get_by_label("Add light button").click();
+    settle(&mut h);
+    // Nothing is sent half filled in.
+    h.get_by_label("Command is missing");
+    fill(&mut h, "Light button value", "Go+ Sequence 101");
+    fill(&mut h, "Console IP address", "127.0.0.1");
+    h.get_by_label("Add light button").click();
+    env.wait(&mut h, "light list", |s| {
+        let l = &s["show"]["cue_lists"][1];
+        l["light"] == true
+            && l["test"] == true
+            && l["cues"][0]["name"] == "Work light"
+            && l["cues"][0]["kind"]["address"] == "/cmd"
+    });
+    common::shot(&mut h, "sm-light-edit");
+    h.get_by_label("REHEARSAL").click();
+    env.wait(&mut h, "rehearsal mode", |s| s["mode"] == "rehearsal");
+    h.get_by_label("Checks").click();
+    settle(&mut h);
+    common::shot(&mut h, "sm-light");
+    h.get_by_label("Work light").click();
+    settle(&mut h);
+    h.get_by_label("Test outputs").click();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h
+        .state()
+        .client
+        .tick
+        .channel_test
+        .as_ref()
+        .is_none_or(|t| t.output != 1)
+    {
+        assert!(std::time::Instant::now() < deadline, "test not playing");
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    settle(&mut h);
+    common::shot(&mut h, "sm-output-test");
+    h.get_by_label("Stop output test").click();
+    settle(&mut h);
+    settle(&mut h);
+    h.get_by_label("Test outputs");
+    // Live has no such tab, although it was in front.
+    let c = &mut h.state_mut().client;
+    c.send(serde_json::json!({ "cmd": "set_mode", "mode": "live", "force": true }));
+    env.wait(&mut h, "live mode", |s| s["mode"] == "live");
+    settle(&mut h);
+    assert!(h.query_by_label("Checks").is_none());
+    assert!(h.query_by_label("Test outputs").is_none());
+}

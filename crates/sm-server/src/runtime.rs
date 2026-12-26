@@ -59,6 +59,12 @@ pub enum SysCommand {
     RehearsalNote {
         text: String,
     },
+    /// Rehearsal only: say every output's name on it, with a subwoofer test on the front
+    /// ones (`on`: start or stop; without it, whichever fits).
+    ChannelTest {
+        #[serde(default)]
+        on: Option<bool>,
+    },
     NewShow {
         #[serde(default)]
         force: bool,
@@ -187,6 +193,7 @@ impl AnyCommand {
                 SysCommand::SetMode { .. }
                 | SysCommand::AddMarker { .. }
                 | SysCommand::RehearsalNote { .. }
+                | SysCommand::ChannelTest { .. }
                 | SysCommand::RunPreflight,
             ) => Role::Control,
             AnyCommand::Sys(SysCommand::SaveShow {
@@ -548,6 +555,8 @@ struct Runtime {
     save_queued: bool,
     /// Who waits for the queued saves, in order.
     save_replies: Vec<Option<oneshot::Sender<Result<Value, String>>>>,
+    /// Makes the channel test (see `channel_test.rs`).
+    channel_test: crate::channel_test::Maker,
 }
 
 /// Start the runtime thread. Returns the handle and the join handle.
@@ -678,6 +687,9 @@ impl Runtime {
             autosaved: None,
             save_queued: false,
             save_replies: Vec::new(),
+            channel_test: crate::channel_test::Maker::new(
+                config.data_dir.as_ref().map(|d| d.join("speech")),
+            ),
         };
         rt.update_lookahead();
         let status = rt.io.audio_status();
@@ -821,6 +833,7 @@ impl Runtime {
                 self.update_standby();
                 self.link_sync();
                 self.collect_saves();
+                self.collect_channel_test();
             }));
             if step.is_err() {
                 self.note(
@@ -1009,6 +1022,39 @@ impl Runtime {
             EventKind::Info { message } => ("warn", message),
         };
         self.note(level, text);
+    }
+
+    /// The channel test is for before the rehearsal and before the show: never in Live, and
+    /// never into a playing cue.
+    fn may_test_channels(&self) -> Result<(), String> {
+        if self.mode != Mode::Rehearsal {
+            return Err("the output test is only available in Rehearsal mode".into());
+        }
+        if self.any_running() {
+            return Err("cues are playing - stop them first".into());
+        }
+        Ok(())
+    }
+
+    fn stop_channel_test(&mut self) {
+        self.channel_test.cancel();
+        self.io.stop_channel_test();
+    }
+
+    /// Play the channel test once it is made, if it still may.
+    fn collect_channel_test(&mut self) {
+        let Some((test, notes)) = self.channel_test.poll() else {
+            return;
+        };
+        for n in notes {
+            self.note("warn", n);
+        }
+        let played = self
+            .may_test_channels()
+            .and_then(|()| self.io.play_channel_test(test));
+        if let Err(e) = played {
+            self.note("warn", format!("Output test: {e}"));
+        }
     }
 
     fn any_running(&self) -> bool {
@@ -1372,6 +1418,7 @@ impl Runtime {
                 }
                 match mode {
                     Mode::Live => {
+                        self.stop_channel_test();
                         self.run_preflight();
                         self.mode = Mode::Live;
                         self.engine.set_rehearsal(false);
@@ -1395,6 +1442,7 @@ impl Runtime {
                         if self.mode == Mode::Live && self.any_running() && !force {
                             return Err("cues_running".into());
                         }
+                        self.stop_channel_test();
                         self.mode = mode;
                         self.engine.set_live(false);
                         self.engine.set_rehearsal(mode == Mode::Rehearsal);
@@ -1440,6 +1488,22 @@ impl Runtime {
                 )?;
                 self.show_changed();
                 Ok(json!({ "cue": cue, "time": time, "result": r }))
+            }
+            SysCommand::ChannelTest { on } => {
+                let running = self.channel_test.busy() || self.io.channel_test().is_some();
+                if !on.unwrap_or(!running) {
+                    self.stop_channel_test();
+                    return Ok(Value::Null);
+                }
+                self.may_test_channels()?;
+                let channels = self.io.audio_status().channels;
+                let parts = sm_core::channel_test::parts(&self.doc.show.patch.outputs, channels);
+                if parts.is_empty() {
+                    return Err("the show has no outputs on this audio device".into());
+                }
+                self.stop_channel_test();
+                self.channel_test.start(parts, self.io.sample_rate());
+                Ok(Value::Null)
             }
             SysCommand::RehearsalNote { text } => {
                 if self.mode == Mode::Live {
@@ -1933,6 +1997,11 @@ impl Runtime {
         let snap = self.engine.snapshot();
         let meters = self.io.meters();
         let status = self.io.status();
+        let test = match self.io.channel_test() {
+            Some(s) => json!({ "output": s.index + 1, "name": s.name, "sub": s.sub }),
+            None if self.channel_test.busy() => json!({ "output": 0, "name": "", "sub": false }),
+            None => Value::Null,
+        };
         let tc = &self.doc.show.timecode;
         let alarms: Vec<&str> = match snap.show_elapsed {
             Some(t) => self
@@ -1958,6 +2027,7 @@ impl Runtime {
             "meters": { "peak": meters.peak, "rms": meters.rms, "clip": meters.clip },
             "cpu": status.cpu, "process_cpu": self.cpu_meter.sample(), "underruns": status.underruns, "voices": status.voices,
             "alarms": alarms,
+            "channel_test": test,
         })
     }
 

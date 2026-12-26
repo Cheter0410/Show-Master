@@ -263,6 +263,12 @@ export const IconExport = (p: P) => (
     <path d="M-0.9 0.3L-0.9 0.9L0.9 0.9L0.9 0.3" />
   </Sym>
 );
+export const IconLight = (p: P) => (
+  <Svg {...p}>
+    <path d="M5.8 1.8h4.4l1.4 4.4H4.4z" />
+    <path d="M5 8.6 3 14M8 8.6V14M11 8.6 13 14" />
+  </Svg>
+);
 export const IconFlag = (p: P) => (
   <Sym {...p}>
     <path d="M-0.6 0.95L-0.6 -0.9L0.75 -0.45L-0.6 0.05" />

@@ -1,3 +1,4 @@
+mod channel_test;
 pub mod diff;
 pub mod doc;
 pub mod health;
@@ -9,4 +10,5 @@ pub mod pairing;
 pub mod pulse;
 pub mod runtime;
 mod saver;
+mod speech;
 pub mod update;

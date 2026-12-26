@@ -54,6 +54,48 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             .id_salt("rehearsal_bar"),
     );
     let h = rect.height() - 10.0;
+    let mut cmd = None;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let open = app
+            .client
+            .state
+            .show
+            .rehearsal_notes
+            .iter()
+            .filter(|n| !n.done)
+            .count();
+        if ui
+            .add(
+                button(Icon::List, format!("Notes ({open})"))
+                    .quiet()
+                    .height(h),
+            )
+            .on_hover_text("The rehearsal notes, to work through")
+            .clicked()
+        {
+            app.live.notes_window = true;
+        }
+        if ui
+            .add(button(Icon::Edit, "Note…").quiet().height(h))
+            .on_hover_text("Write down what to fix; the time, cue and position are kept with it")
+            .clicked()
+        {
+            app.live.note_draft = Some(String::new());
+        }
+        // What is left of the row; a song with many markers scrolls.
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                cmd = controls(app, ui, h);
+            });
+        });
+    });
+    if let Some(c) = cmd {
+        app.cmd(c);
+    }
+}
+
+/// Jumps, again, markers: what they do with the playing song.
+fn controls(app: &mut App, ui: &mut egui::Ui, h: f32) -> Option<serde_json::Value> {
     let cue = current(app);
     let playing = cue.is_some();
     let btn =
@@ -84,7 +126,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             format!("Jump ahead {} seconds", secs as i32)
         };
         if btn(
-            &mut ui,
+            ui,
             if secs < 0.0 { Icon::Left } else { Icon::Right },
             text,
             &name,
@@ -96,7 +138,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     ui.separator();
     if btn(
-        &mut ui,
+        ui,
         Icon::Refresh,
         "Again",
         "Again",
@@ -106,7 +148,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         cmd = Some(json!({ "cmd": "again" }));
     }
     if btn(
-        &mut ui,
+        ui,
         Icon::Previous,
         "From start",
         "From start",
@@ -117,7 +159,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     ui.separator();
     if btn(
-        &mut ui,
+        ui,
         Icon::Flag,
         "Set marker",
         "Set marker",
@@ -147,37 +189,7 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             }
         }
     }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let open = app
-            .client
-            .state
-            .show
-            .rehearsal_notes
-            .iter()
-            .filter(|n| !n.done)
-            .count();
-        if ui
-            .add(
-                button(Icon::List, format!("Notes ({open})"))
-                    .quiet()
-                    .height(h),
-            )
-            .on_hover_text("The rehearsal notes, to work through")
-            .clicked()
-        {
-            app.live.notes_window = true;
-        }
-        if ui
-            .add(button(Icon::Edit, "Note…").quiet().height(h))
-            .on_hover_text("Write down what to fix; the time, cue and position are kept with it")
-            .clicked()
-        {
-            app.live.note_draft = Some(String::new());
-        }
-    });
-    if let Some(c) = cmd {
-        app.cmd(c);
-    }
+    cmd
 }
 
 /// The note dialog and the notes window (drawn in every mode).

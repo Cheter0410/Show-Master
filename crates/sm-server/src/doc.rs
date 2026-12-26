@@ -68,6 +68,12 @@ pub enum EditCommand {
     AddList {
         name: String,
     },
+    /// A light button for Rehearsal mode: a cue in the light list, which is made if there
+    /// is none.
+    AddLightButton {
+        name: String,
+        kind: CueKind,
+    },
     UpdateList {
         list: ListId,
         patch: Value,
@@ -863,9 +869,39 @@ impl Document {
                 });
                 Ok(json!({ "list": id }))
             }
+            EditCommand::AddLightButton { name, kind } => {
+                if !matches!(
+                    kind,
+                    CueKind::Osc(_) | CueKind::Midi(_) | CueKind::Http(_) | CueKind::Timecode(_)
+                ) {
+                    return Err("a light button sends OSC, MIDI, HTTP or timecode".into());
+                }
+                let found = self.show.cue_lists.iter().find(|l| l.light).map(|l| l.id);
+                let list = found.unwrap_or_else(|| {
+                    let id = self.show.alloc_id();
+                    self.show.cue_lists.push(CueList {
+                        id,
+                        name: "Light".into(),
+                        test: true,
+                        light: true,
+                        ..CueList::default()
+                    });
+                    id
+                });
+                let id = self.show.alloc_id();
+                let cue = Cue {
+                    id,
+                    name,
+                    kind,
+                    ..Cue::default()
+                };
+                let l = self.show.list_mut(list).ok_or("list does not exist")?;
+                l.cues.push(cue);
+                Ok(json!({ "cue": id, "list": list }))
+            }
             EditCommand::UpdateList { list, patch } => {
                 let l = self.show.list(list).ok_or("list does not exist")?;
-                let mut doc = json!({ "name": l.name, "tc_jump": l.tc_jump, "test": l.test });
+                let mut doc = json!({ "name": l.name, "tc_jump": l.tc_jump, "test": l.test, "light": l.light });
                 merge_patch(&mut doc, &patch);
                 let name = doc
                     .get("name")
@@ -876,10 +912,13 @@ impl Document {
                     serde_json::from_value(doc.get("tc_jump").cloned().unwrap_or(Value::Null))
                         .map_err(|e| e.to_string())?;
                 let test = doc.get("test").and_then(Value::as_bool).unwrap_or(false);
+                let light = doc.get("light").and_then(Value::as_bool).unwrap_or(false);
                 let l = self.show.list_mut(list).ok_or("list does not exist")?;
                 l.name = name;
                 l.tc_jump = tc_jump;
                 l.test = test;
+                // Light buttons are for rehearsal: only ever in a test list.
+                l.light = light && test;
                 Ok(Value::Null)
             }
             EditCommand::DeleteList { list } => {

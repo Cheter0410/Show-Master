@@ -77,6 +77,7 @@ impl Default for Show {
             tc_jump: TcJumpPolicy::Skip,
             cues: Vec::new(),
             test: false,
+            light: false,
         });
         show
     }
@@ -629,6 +630,10 @@ pub struct CueList {
     /// rehearsal. In Live it is hidden and none of its cues can be started.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
+    /// A test list whose cues are the light buttons of Rehearsal mode (work
+    /// light, a test run on the console).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub light: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -743,6 +748,27 @@ pub enum Curve {
     /// Soft start, soft end, even change in loudness (the default).
     #[default]
     Smooth,
+}
+
+impl Curve {
+    /// Level at `x` (0..1) of a fade from `from` to `to`: what the mixer plays
+    /// (`FadeCurve::gain` in sm-audio), for the engine to know a level mid-fade.
+    pub fn gain(self, from: f32, to: f32, x: f32) -> f32 {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let smooth = x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+        let shape = match self {
+            Curve::Linear => x,
+            Curve::EqualPower if to >= from => (x * FRAC_PI_2).sin(),
+            Curve::EqualPower => 1.0 - (x * FRAC_PI_2).cos(),
+            Curve::SCurve => 0.5 - 0.5 * (x * PI).cos(),
+            Curve::Smooth => {
+                let (a, b) = (from.max(0.0).sqrt(), to.max(0.0).sqrt());
+                let v = a + (b - a) * smooth;
+                return v * v;
+            }
+        };
+        from + (to - from) * shape
+    }
 }
 
 /// One routing matrix cell: source channel -> logical output, level in dB.

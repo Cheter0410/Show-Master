@@ -71,6 +71,8 @@ pub struct Io {
     /// Voices fading out after a stop, and when the fade ends (stream frames): PANIC cuts
     /// these too.
     stopping: Vec<(sm_audio::VoiceId, u64)>,
+    /// The channel test playing: its voice and what is heard when.
+    test: Option<(sm_audio::VoiceId, Vec<crate::channel_test::Step>)>,
     show_dir: Option<PathBuf>,
     underruns_before: u64,
     /// MIDI input, MTC and LTC input.
@@ -197,6 +199,7 @@ impl Io {
             generation: 0,
             started: Default::default(),
             stopping: Vec::new(),
+            test: None,
             show_dir,
             underruns_before: 0,
             inputs,
@@ -323,6 +326,7 @@ impl Io {
         self.voices.clear();
         self.started.clear();
         self.stopping.clear();
+        self.test = None;
         self.opening.clear();
         self.generation += 1;
         self.audio = AudioSystem::open(&show.settings.audio);
@@ -489,11 +493,61 @@ impl Io {
         }
     }
 
+    /// Play a channel test (instead of one that is playing).
+    pub fn play_channel_test(
+        &mut self,
+        test: crate::channel_test::ChannelTest,
+    ) -> Result<(), String> {
+        self.stop_channel_test();
+        let out_ch = self.audio.controller.config().out_channels;
+        let mut matrix = (0..)
+            .zip(&test.outputs)
+            .map(|(i, o)| (i, *o, 1.0))
+            .collect();
+        fit_matrix(&mut matrix, test.outputs.len(), out_ch);
+        let steps = test.steps.clone();
+        let c = &mut self.audio.controller;
+        let voice = c
+            .prepare_voice(Box::new(test), VoiceParams { gain: 1.0, matrix })
+            .map_err(|e| e.to_string())?;
+        // A moment for the first samples to be buffered.
+        let at = c.clock() + u64::from(c.sample_rate()) / 5;
+        c.start(voice, at, 0, FadeCurve::Linear)
+            .map_err(|e| e.to_string())?;
+        self.test = Some((voice, steps));
+        Ok(())
+    }
+
+    pub fn stop_channel_test(&mut self) {
+        let Some((voice, _)) = self.test.take() else {
+            return;
+        };
+        let c = &mut self.audio.controller;
+        let (now, fade) = (c.clock(), u64::from(c.sample_rate()) / 50);
+        // An error only means that it has just ended by itself.
+        let _ = c.stop(voice, now, fade, FadeCurve::Linear, false);
+        self.stopping.push((voice, now + fade));
+    }
+
+    /// What the channel test plays now.
+    pub fn channel_test(&self) -> Option<&crate::channel_test::Step> {
+        let (voice, steps) = self.test.as_ref()?;
+        let pos = self.audio.controller.voice_position(*voice).unwrap_or(0);
+        steps.iter().rfind(|s| s.at <= pos).or(steps.first())
+    }
+
     /// Execute engine actions. Returns voices that failed (to be reported
     /// back to the engine) with a message.
     pub fn apply(&mut self, actions: Vec<Action>) -> Vec<(VoiceId, String)> {
         let failed = Vec::new();
         for action in actions {
+            // The show comes first: a cue that plays, or a stop, ends the channel test.
+            if matches!(
+                action,
+                Action::StartVoice { .. } | Action::StopAllAudio { .. }
+            ) {
+                self.stop_channel_test();
+            }
             let result: Result<(), String> = match action {
                 Action::PrepareVoice { voice, spec, .. } => {
                     self.request_open(voice, spec);
@@ -699,6 +753,9 @@ impl Io {
             match ev {
                 sm_audio::AudioEvent::VoiceEnded { voice } => {
                     self.stopping.retain(|(v, _)| *v != voice);
+                    if self.test.as_ref().is_some_and(|(v, _)| *v == voice) {
+                        self.test = None;
+                    }
                     self.voices.retain(|_, v| *v != voice);
                     let voices = &self.voices;
                     self.started.retain(|id| voices.contains_key(id));

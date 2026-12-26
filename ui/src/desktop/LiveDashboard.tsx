@@ -2,6 +2,7 @@
 import { QuitButton } from "./AppMenu";
 import { useState } from "react";
 import { transport } from "../commands";
+import { Checks } from "../components/Checks";
 import { Clocks } from "../components/Clocks";
 import { CueList } from "../components/CueList";
 import { MasterFader, Meters } from "../components/Meters";
@@ -13,10 +14,11 @@ import { ModeSwitch } from "./ModeSwitch";
 import { RehearsalBar } from "../components/RehearsalBar";
 import { COARSE_POINTER, useMedia } from "../platform";
 
-type Panel = "cues" | "clocks" | "mix" | "notes" | "log";
+type Panel = "cues" | "checks" | "clocks" | "mix" | "notes" | "log";
 const PANELS: { id: Panel; label: string }[] = [
   { id: "cues", label: "Cues" }, { id: "clocks", label: "Clocks" }, { id: "mix", label: "Meters" }, { id: "notes", label: "Notes" }, { id: "log", label: "Log" },
 ];
+const CHECKS: { id: Panel; label: string } = { id: "checks", label: "Checks" };
 
 export function LiveDashboard({ canEdit }: { canEdit: boolean }) {
   const [follow, setFollow] = useState(true);
@@ -25,6 +27,10 @@ export function LiveDashboard({ canEdit }: { canEdit: boolean }) {
   const name = useApp((s) => s.doc?.show.name ?? "");
   const paused = useApp((s) => s.doc?.paused_all ?? false);
   const rehearsal = useApp((s) => s.doc?.mode === "rehearsal");
+  // Checks are for rehearsal only: leaving it goes back to the cues.
+  const checks = rehearsal && panel === "checks";
+  const shown = panel === "checks" ? "cues" : panel;
+  const testing = useApp((s) => s.tick?.channel_test != null);
   const coarse = useMedia(COARSE_POINTER);
   const compact = useMedia("(max-width: 899px), (max-height: 560px)");
   return (
@@ -43,16 +49,22 @@ export function LiveDashboard({ canEdit }: { canEdit: boolean }) {
         {canEdit ? <QuitButton className="live-quit" /> : null}
       </header>
       <RehearsalBar />
-      <div className="live-grid" data-panel={panel}>
+      <div className="live-grid" data-panel={shown}>
         <nav className="live-tabs" role="tablist" aria-label="Panels">
-          {PANELS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={panel === t.id} className={`r-tab${panel === t.id ? " on" : ""}`} onClick={() => setPanel(t.id)} data-testid={`live-tab-${t.id}`}>
-              {t.label}
+          {(rehearsal ? [...PANELS, CHECKS] : PANELS).map((t) => (
+            <button key={t.id} role="tab" aria-selected={(checks ? "checks" : shown) === t.id} className={`r-tab${(checks ? "checks" : shown) === t.id ? " on" : ""}`} onClick={() => setPanel(t.id)} data-testid={`live-tab-${t.id}`}>
+              {t.label}{t.id === "checks" && testing ? <i className="tab-playing" title="A test is playing" /> : null}
             </button>
           ))}
         </nav>
-        <div className="live-cues">
-          <CueList variant={coarse ? "touch" : "desktop"} selectable follow={follow} gutterSetsPlayhead onPlayhead={(id) => void transport.setPlayhead(id)} />
+        <div className={`live-cues${rehearsal ? " has-tabs" : ""}`}>
+          {rehearsal ? (
+            <nav className="live-cuetabs" role="tablist" aria-label="Cues or checks">
+              <button role="tab" aria-selected={!checks} className={`r-tab${checks ? "" : " on"}`} onClick={() => setPanel("cues")}>Cues</button>
+              <button role="tab" aria-selected={checks} className={`r-tab${checks ? " on" : ""}`} onClick={() => setPanel("checks")} data-testid="cuetab-checks">Checks{testing ? <i className="tab-playing" title="A test is playing" /> : null}</button>
+            </nav>
+          ) : null}
+          {checks ? <Checks /> : <CueList variant={coarse ? "touch" : "desktop"} selectable follow={follow} gutterSetsPlayhead onPlayhead={(id) => void transport.setPlayhead(id)} />}
         </div>
         <div className="live-next">
           <NextPanel following={compact ? 1 : 3} compact={compact} />

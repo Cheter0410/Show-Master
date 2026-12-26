@@ -287,6 +287,7 @@ Every command is `{ "cmd": "<name>", …fields }`.
 | `goto_number` | `number` | "Go to cue 14" – moves the playhead |
 | `start_cue`, `stop_cue`, `pause_cue`, `resume_cue`, `reset_cue` | `cue` | single cue; `start_cue` = preview, does not move the playhead |
 | `seek_cue` | `cue`, `time` | playhead of one cue: a playing cue continues from `time` s into its action, a stopped one is loaded there |
+| `channel_test` | `on?` | Rehearsal only: say every output's name on it, with a subwoofer test on the front ones (`on`: start / stop; without it: toggle). Refused in Edit and Live and while cues play; `tick.channel_test` = `{ output, name, sub }` while it runs (`output` 0 = being prepared) |
 | `release_loop` | `cue`, `name?` | release the loop an audio cue plays (or, with `name`, that loop – also ahead of time, so it is skipped): it leaves at the next loop end (at least 0.5 s ahead, sample-exact), or at once with a crossfade for an `immediate` loop, and plays on to its next loop; `tick.active[].looping` shows it |
 | `release_loops` | `name?` | the same for every playing cue (with `name`: only loops of that name) |
 | `load_cue` | `cue`, `time` | load to time (s) |

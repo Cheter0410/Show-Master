@@ -1,6 +1,7 @@
 // /remote – touch-first control surface for the iPad (role `control`).
 import { useEffect, useState } from "react";
 import { run, transport } from "../commands";
+import { Checks } from "../components/Checks";
 import { Clocks } from "../components/Clocks";
 import { CueList } from "../components/CueList";
 import { MasterFader, Meters } from "../components/Meters";
@@ -16,13 +17,21 @@ import { IconCheck, IconChevronDown, IconChevronRight, IconEdit, IconEye, IconPl
 import { keepScreenAwake, loadFlag, saveFlag } from "../platform";
 import { currentListId, toast, useApp } from "../store";
 
-type Tab = "cues" | "mix" | "tc" | "notes";
+type Tab = "cues" | "mix" | "tc" | "notes" | "checks";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "cues", label: "Cues" }, { id: "mix", label: "Meters" }, { id: "tc", label: "Timecode" }, { id: "notes", label: "Notes" },
+];
+const CHECKS: { id: Tab; label: string } = { id: "checks", label: "Checks" };
 
 export function RemoteApp() {
-  const [tab, setTab] = useState<Tab>("cues");
+  const [chosen, setTab] = useState<Tab>("cues");
   const [follow, setFollow] = useState(true);
   const show = useApp((s) => s.doc?.show ?? null);
   const mode = useApp((s) => s.doc?.mode);
+  // Checks are for rehearsal only: leaving it goes back to the cues.
+  const rehearsal = mode === "rehearsal";
+  const tab = chosen === "checks" && !rehearsal ? "cues" : chosen;
+  const testing = useApp((s) => s.tick?.channel_test != null);
   const dirty = useApp((s) => s.doc?.dirty ?? false);
   const canUndo = useApp((s) => s.doc?.can_undo ?? false);
   const hasPath = useApp((s) => s.doc?.show_path != null);
@@ -42,7 +51,7 @@ export function RemoteApp() {
   useEffect(() => keepScreenAwake(), []);
 
   return (
-    <div className="remote" data-testid="remote-app">
+    <div className={`remote${rehearsal ? " is-rehearsal" : ""}`} data-testid="remote-app">
       <header className="r-head">
         <ConnDot />
         <span className="r-title ellipsis">{show?.name ?? "Show Master"}</span>
@@ -81,9 +90,9 @@ export function RemoteApp() {
       </div>
       <div className="r-main">
         <nav className="r-tabs" role="tablist">
-          {(["cues", "mix", "tc", "notes"] as Tab[]).map((t) => (
+          {(rehearsal ? [...TABS, CHECKS] : TABS).map(({ id: t, label }) => (
             <button key={t} role="tab" aria-selected={tab === t} className={`r-tab${tab === t ? " on" : ""}`} onClick={() => setTab(t)} data-testid={`tab-${t}`}>
-              {t === "cues" ? "Cues" : t === "mix" ? "Meters" : t === "tc" ? "Timecode" : "Notes"}
+              {label}{t === "checks" && testing ? <i className="tab-playing" title="A test is playing" /> : null}
             </button>
           ))}
           {tab === "cues" ? (
@@ -102,6 +111,7 @@ export function RemoteApp() {
           ) : null}
           {tab === "tc" ? <TimecodePanel /> : null}
           {tab === "notes" ? <Notes editable /> : null}
+          {tab === "checks" ? <Checks /> : null}
         </div>
         {tab === "cues" ? (
           <div className={`r-selbar${selected ? "" : " is-empty"}`} data-testid="selbar">

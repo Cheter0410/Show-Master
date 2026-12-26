@@ -3,10 +3,12 @@
 //! threads; the engine runs purely on the audio sample clock handed to it,
 //! which makes it fully testable with simulated time.
 
+pub mod channel_test;
 pub mod chase;
 pub mod cuesheet;
 pub mod engine;
 pub mod http_cue;
+pub mod light;
 pub mod midi;
 pub mod midi_in;
 pub mod model;
