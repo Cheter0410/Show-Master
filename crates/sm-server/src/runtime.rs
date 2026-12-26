@@ -7,6 +7,7 @@ use crate::diff::diff;
 use crate::doc::{Document, EditCommand, MediaInfo, MediaProbe};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sm_core::checks::{Line, Screen, Status};
 use sm_core::engine::{Command, Engine, Event, EventKind};
 use sm_core::model::{Show, LAYOUTS};
 use sm_core::preflight::{self, Issue};
@@ -64,6 +65,22 @@ pub enum SysCommand {
     ChannelTest {
         #[serde(default)]
         on: Option<bool>,
+        /// Only this output (from 1, as in `test_outputs`), over and over.
+        #[serde(default)]
+        output: Option<usize>,
+    },
+    /// Rehearsal only: look whether everything the show needs is there, also on the network.
+    RunChecks,
+    /// Rehearsal only: send timecode for a minute, without starting any cue.
+    TimecodeTest {
+        on: bool,
+    },
+    /// Rehearsal only: the test picture of a Lantern or Beamweave (`app` and `target` as in
+    /// `screens`).
+    TestPicture {
+        app: String,
+        target: String,
+        on: bool,
     },
     NewShow {
         #[serde(default)]
@@ -194,6 +211,9 @@ impl AnyCommand {
                 | SysCommand::AddMarker { .. }
                 | SysCommand::RehearsalNote { .. }
                 | SysCommand::ChannelTest { .. }
+                | SysCommand::RunChecks
+                | SysCommand::TimecodeTest { .. }
+                | SysCommand::TestPicture { .. }
                 | SysCommand::RunPreflight,
             ) => Role::Control,
             AnyCommand::Sys(SysCommand::SaveShow {
@@ -438,7 +458,7 @@ impl MediaProbe for Probe {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -516,6 +536,8 @@ fn redact_ops(ops: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
+/// The timecode test ends by itself.
+const TC_TEST: Duration = Duration::from_secs(60);
 const LOG_CAP: usize = 2000;
 const LOG_TAIL: usize = 300;
 const TICK_INTERVAL: Duration = Duration::from_millis(50);
@@ -557,6 +579,11 @@ struct Runtime {
     save_replies: Vec<Option<oneshot::Sender<Result<Value, String>>>>,
     /// Makes the channel test (see `channel_test.rs`).
     channel_test: crate::channel_test::Maker,
+    checks: crate::checks::Checks,
+    /// When the timecode test ends by itself.
+    tc_test_until: Option<Instant>,
+    /// The test pictures that were switched on here.
+    test_pictures: Vec<Screen>,
 }
 
 /// Start the runtime thread. Returns the handle and the join handle.
@@ -687,6 +714,9 @@ impl Runtime {
             autosaved: None,
             save_queued: false,
             save_replies: Vec::new(),
+            checks: crate::checks::Checks::default(),
+            tc_test_until: None,
+            test_pictures: Vec::new(),
             channel_test: crate::channel_test::Maker::new(
                 config.data_dir.as_ref().map(|d| d.join("speech")),
             ),
@@ -834,6 +864,7 @@ impl Runtime {
                 self.link_sync();
                 self.collect_saves();
                 self.collect_channel_test();
+                self.watch_tests();
             }));
             if step.is_err() {
                 self.note(
@@ -872,6 +903,10 @@ impl Runtime {
                 last_autosave = Instant::now();
                 self.autosave();
             }
+        }
+        if self.pictures_off() {
+            // The messages go out on a thread of their own.
+            std::thread::sleep(Duration::from_millis(100));
         }
         // On the way out: whatever is being written first, then the last state.
         self.saver.wait();
@@ -1027,13 +1062,94 @@ impl Runtime {
     /// The channel test is for before the rehearsal and before the show: never in Live, and
     /// never into a playing cue.
     fn may_test_channels(&self) -> Result<(), String> {
-        if self.mode != Mode::Rehearsal {
-            return Err("the output test is only available in Rehearsal mode".into());
-        }
+        self.may_test("the output test")?;
         if self.any_running() {
             return Err("cues are playing - stop them first".into());
         }
         Ok(())
+    }
+
+    /// Tests are for before the rehearsal and before the show.
+    fn may_test(&self, what: &str) -> Result<(), String> {
+        match self.mode {
+            Mode::Rehearsal => Ok(()),
+            _ => Err(format!("{what} is only available in Rehearsal mode")),
+        }
+    }
+
+    /// Nothing that was tried out goes on into another mode or another show.
+    fn stop_tests(&mut self) {
+        self.stop_channel_test();
+        self.engine.stop_tc_test();
+        self.pictures_off();
+        self.checks.clear();
+    }
+
+    fn picture(&mut self, screen: &Screen, on: bool) -> Result<(), String> {
+        let m = screen.message(on).ok_or("not an address")?;
+        let action = sm_core::engine::Action::Osc {
+            at: self.io.now(),
+            target: m.target(),
+            bytes: m.encode()?,
+        };
+        self.io.apply(vec![action]);
+        Ok(())
+    }
+
+    /// `true`: there were some.
+    fn pictures_off(&mut self) -> bool {
+        let on = std::mem::take(&mut self.test_pictures);
+        for s in &on {
+            let _ = self.picture(s, false);
+        }
+        !on.is_empty()
+    }
+
+    /// The timecode test ends with its time, or when a cue plays.
+    fn watch_tests(&mut self) {
+        if self.checks.poll() {
+            self.state_dirty = true;
+        }
+        let over = self.tc_test_until.is_some_and(|t| Instant::now() >= t);
+        if self.engine.tc_test() && (over || self.any_running()) {
+            self.engine.stop_tc_test();
+            self.pump();
+        }
+    }
+
+    fn environment_lines(&self) -> Vec<Line> {
+        let link = self
+            .handle
+            .link
+            .lock()
+            .map(|l| l.status_json())
+            .unwrap_or(Value::Null);
+        let connected = link["connected"] == true;
+        vec![match link["role"].as_str() {
+            Some("main") if connected => Line::new("Backup computer", Status::Ok, "connected"),
+            Some("main") => Line::new(
+                "Backup computer",
+                Status::Error,
+                match link["error"].as_str() {
+                    Some(e) if !e.is_empty() => format!("not connected: {e}"),
+                    _ => "not connected".into(),
+                },
+            ),
+            Some("backup") if connected => Line::new("Main computer", Status::Ok, "connected"),
+            Some("backup") => Line::new("Main computer", Status::Error, "not connected"),
+            _ => Line::new("Backup computer", Status::Off, "not used"),
+        }]
+    }
+
+    fn run_checks(&mut self) {
+        self.io.midi.rescan();
+        self.run_preflight();
+        let mut lines = self.with_environment(|show, env| {
+            sm_core::checks::lines(show, env, &preflight::check(show, env))
+        });
+        lines.extend(self.environment_lines());
+        self.checks
+            .start(lines, sm_core::checks::devices(&self.doc.show));
     }
 
     fn stop_channel_test(&mut self) {
@@ -1062,6 +1178,13 @@ impl Runtime {
     }
 
     fn run_preflight(&mut self) {
+        self.preflight = self.with_environment(preflight::check);
+    }
+
+    fn with_environment<T>(
+        &mut self,
+        f: impl FnOnce(&Show, &preflight::Environment<'_>) -> T,
+    ) -> T {
         let status = self.io.audio_status();
         let ports = self.io.midi.ports();
         let inputs = self.io.input_status();
@@ -1076,7 +1199,7 @@ impl Runtime {
                 .audio_inputs
                 .map(|d| d.into_iter().map(|e| e.id).collect()),
         };
-        self.preflight = preflight::check(&self.doc.show, &env);
+        f(&self.doc.show, &env)
     }
 
     /// Push the edited show into engine and I/O.
@@ -1128,6 +1251,7 @@ impl Runtime {
 
     /// Replace the whole document (new / open / recover).
     fn load_document(&mut self, doc: Document) {
+        self.stop_tests();
         let _ = self.engine.command(Command::Panic);
         self.pump();
         let master = self.engine.snapshot().master_db;
@@ -1418,7 +1542,7 @@ impl Runtime {
                 }
                 match mode {
                     Mode::Live => {
-                        self.stop_channel_test();
+                        self.stop_tests();
                         self.run_preflight();
                         self.mode = Mode::Live;
                         self.engine.set_rehearsal(false);
@@ -1442,7 +1566,7 @@ impl Runtime {
                         if self.mode == Mode::Live && self.any_running() && !force {
                             return Err("cues_running".into());
                         }
-                        self.stop_channel_test();
+                        self.stop_tests();
                         self.mode = mode;
                         self.engine.set_live(false);
                         self.engine.set_rehearsal(mode == Mode::Rehearsal);
@@ -1489,9 +1613,58 @@ impl Runtime {
                 self.show_changed();
                 Ok(json!({ "cue": cue, "time": time, "result": r }))
             }
-            SysCommand::ChannelTest { on } => {
+            SysCommand::RunChecks => {
+                self.may_test("the show check")?;
+                self.run_checks();
+                Ok(Value::Null)
+            }
+            SysCommand::TimecodeTest { on } => {
+                if !on {
+                    self.engine.stop_tc_test();
+                    self.pump();
+                    return Ok(Value::Null);
+                }
+                self.may_test("the timecode test")?;
+                let tc = &self.doc.show.timecode;
+                if !tc.ltc_enabled && !tc.mtc_enabled {
+                    return Err("LTC and MTC are off (Setup > Timecode)".into());
+                }
+                if self.any_running() {
+                    return Err("cues are playing - stop them first".into());
+                }
+                self.engine.start_tc_test()?;
+                self.tc_test_until = Some(Instant::now() + TC_TEST);
+                self.pump();
+                Ok(Value::Null)
+            }
+            SysCommand::TestPicture { app, target, on } => {
+                let is = |s: &Screen| s.app == app && s.target == target;
+                if !on {
+                    let (off, rest) = std::mem::take(&mut self.test_pictures)
+                        .into_iter()
+                        .partition(is);
+                    self.test_pictures = rest;
+                    for s in &off {
+                        self.picture(s, false)?;
+                    }
+                    return Ok(Value::Null);
+                }
+                self.may_test("the test picture")?;
+                let net = self.net_status.as_ref().map(|f| f()).unwrap_or(Value::Null);
+                let screen = self
+                    .screens(&net)
+                    .into_iter()
+                    .find(is)
+                    .ok_or("no such Lantern or Beamweave")?;
+                self.picture(&screen, true)?;
+                if !self.test_pictures.contains(&screen) {
+                    self.test_pictures.push(screen);
+                }
+                Ok(Value::Null)
+            }
+            SysCommand::ChannelTest { on, output } => {
                 let running = self.channel_test.busy() || self.io.channel_test().is_some();
-                if !on.unwrap_or(!running) {
+                if !on.unwrap_or(!running || output.is_some()) {
                     self.stop_channel_test();
                     return Ok(Value::Null);
                 }
@@ -1501,8 +1674,13 @@ impl Runtime {
                 if parts.is_empty() {
                     return Err("the show has no outputs on this audio device".into());
                 }
+                let only = match output {
+                    Some(n) if (1..=parts.len()).contains(&n) => Some(n - 1),
+                    Some(n) => return Err(format!("there is no output {n}")),
+                    None => None,
+                };
                 self.stop_channel_test();
-                self.channel_test.start(parts, self.io.sample_rate());
+                self.channel_test.start(parts, only, self.io.sample_rate());
                 Ok(Value::Null)
             }
             SysCommand::RehearsalNote { text } => {
@@ -1960,6 +2138,18 @@ impl Runtime {
         }
         let rtp = &self.doc.show.rtp_midi;
         let net = self.net_status.as_ref().map(|f| f()).unwrap_or(Value::Null);
+        let screens: Vec<Value> = self
+            .screens(&net)
+            .iter()
+            .map(|s| json!({ "app": s.app, "target": s.target, "name": s.name, "on": self.test_pictures.iter().any(|t| t.app == s.app && t.target == s.target) }))
+            .collect();
+        let outputs: Vec<String> = sm_core::channel_test::parts(
+            &self.doc.show.patch.outputs,
+            self.io.audio_status().channels,
+        )
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
         json!({
             "version": VERSION,
             "log_file": self.log_file,
@@ -1988,9 +2178,27 @@ impl Runtime {
             "beamweaves": net.get("beamweaves").cloned().unwrap_or_else(|| json!([])),
             "inputs": self.inputs.json(self.io.input_status(), snap.tc_status, snap.tc_speed),
             "preflight": self.preflight,
+            "checks": self.checks.json(),
+            "test_outputs": outputs,
+            "screens": screens,
             "layouts": LAYOUTS,
             "update": self.updater.as_ref().map(|u| u.json()).unwrap_or_else(|| crate::update::disabled_json(VERSION)),
         })
+    }
+
+    /// Every Lantern and Beamweave the show or the network knows.
+    fn screens(&self, net: &Value) -> Vec<Screen> {
+        let found: Vec<(&str, String, String)> =
+            [("lanterns", "Lantern"), ("beamweaves", "Beamweave")]
+                .into_iter()
+                .flat_map(|(key, app)| {
+                    let list = net[key].as_array().cloned().unwrap_or_default();
+                    list.into_iter().filter_map(move |v| {
+                        Some((app, v["name"].as_str()?.into(), v["addr"].as_str()?.into()))
+                    })
+                })
+                .collect();
+        sm_core::checks::screens(&self.doc.show, &found)
     }
 
     fn build_tick(&mut self) -> Value {
@@ -2028,6 +2236,7 @@ impl Runtime {
             "cpu": status.cpu, "process_cpu": self.cpu_meter.sample(), "underruns": status.underruns, "voices": status.voices,
             "alarms": alarms,
             "channel_test": test,
+            "tc_test": self.engine.tc_test(),
         })
     }
 

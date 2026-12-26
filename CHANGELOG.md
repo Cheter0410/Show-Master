@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0
+
+More on the **Checks** tab (Rehearsal only, also on the tablet):
+
+- **Show check:** *Check now* shows at a glance whether everything is there: audio interface, files, MIDI, timecode,
+  cues, the backup computer, and every device on the network the show talks to (lighting console, projectors, Lantern,
+  Beamweave). Each line is OK, to be checked, or a problem, with the reason.
+- **One output, over and over:** a button for each output repeats its name until you have found the speaker.
+- **Timecode test:** sends LTC and MTC from 23:50:00:00 for a minute, away from the show's own times. No cue starts.
+- **Test picture** on the outputs of Lantern and Beamweave, for each of them. Needs Lantern 1.6 and Beamweave 2.1;
+  older versions ignore it, and Lantern refuses it while it is in Live itself.
+- All of it is blocked in Live. Going Live ends a running test and switches the test pictures off.
+
 ## 1.11.0
 
 - New tab **Checks** next to the cues, in Rehearsal only (also on the tablet), for what is tried out before a show.

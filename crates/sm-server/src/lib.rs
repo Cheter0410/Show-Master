@@ -1,4 +1,5 @@
 mod channel_test;
+mod checks;
 pub mod diff;
 pub mod doc;
 pub mod health;

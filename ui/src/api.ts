@@ -395,6 +395,12 @@ export interface PulseProblem {
   since: number;
 }
 
+export interface CheckLine {
+  name: string;
+  status: "ok" | "warn" | "error" | "busy" | "off";
+  detail: string;
+}
+
 export interface State {
   version: string;
   /** What Pulse's status page says (missing on older servers). */
@@ -418,6 +424,12 @@ export interface State {
   midi: MidiState;
   remote: RemoteState;
   preflight: PreflightIssue[];
+  /** the last show check of this rehearsal */
+  checks?: { at_ms: number; busy: boolean; show: CheckLine[]; network: CheckLine[] } | null;
+  /** names of the outputs the output test plays, in its order */
+  test_outputs?: string[];
+  /** Lanterns and Beamweaves that can show a test picture */
+  screens?: { app: string; target: string; name: string; on: boolean }[];
   layouts: string[];
   update: UpdateState;
 }
@@ -500,6 +512,8 @@ export interface Tick {
   alarms: string[];
   /** output test of rehearsal while it runs; output 0 = being prepared */
   channel_test?: { output: number; name: string; sub: boolean } | null;
+  /** the timecode test runs */
+  tc_test?: boolean;
 }
 
 // ---------- websocket ----------
@@ -579,7 +593,10 @@ export type Command =
   | { cmd: "set_mode"; mode: Mode; force?: boolean }
   | { cmd: "add_marker"; cue?: number }
   | { cmd: "rehearsal_note"; text: string }
-  | { cmd: "channel_test"; on?: boolean }
+  | { cmd: "channel_test"; on?: boolean; output?: number }
+  | { cmd: "run_checks" }
+  | { cmd: "timecode_test"; on: boolean }
+  | { cmd: "test_picture"; app: string; target: string; on: boolean }
   | { cmd: "update_note"; id: number; done?: boolean; text?: string }
   | { cmd: "delete_note"; id: number }
   | { cmd: "run_preflight" | "collect_media" | "clear_log" | "check_update" | "install_update" }

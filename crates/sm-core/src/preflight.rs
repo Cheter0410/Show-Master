@@ -13,8 +13,20 @@ pub enum Severity {
     Info,
 }
 
+/// What the issue is about (the lines of the show check).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Area {
+    Audio,
+    Files,
+    Midi,
+    Timecode,
+    Cues,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Issue {
+    pub area: Area,
     pub severity: Severity,
     pub cue: Option<CueId>,
     pub message: String,
@@ -46,8 +58,9 @@ fn label(number: &str, name: &str) -> String {
 
 pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
     let mut issues = Vec::new();
-    let mut push = |severity, cue, message: String| {
+    let mut push = |area, severity, cue, message: String| {
         issues.push(Issue {
+            area,
             severity,
             cue,
             message,
@@ -56,12 +69,14 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
 
     if env.audio_device.is_none() {
         push(
+            Area::Audio,
             Severity::Error,
             None,
             "No audio device is open - running on the silent null output".into(),
         );
     } else if env.audio_channels < usize::from(show.settings.audio.channels) {
         push(
+            Area::Audio,
             Severity::Error,
             None,
             format!(
@@ -73,6 +88,7 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
     for (i, out) in show.patch.outputs.iter().enumerate() {
         if usize::from(out.channel) >= env.audio_channels {
             push(
+                Area::Audio,
                 Severity::Error,
                 None,
                 format!(
@@ -87,6 +103,7 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
     let tc = &show.timecode;
     if tc.ltc_enabled && usize::from(tc.ltc_channel) >= env.audio_channels {
         push(
+            Area::Timecode,
             Severity::Error,
             None,
             format!(
@@ -101,6 +118,7 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
     };
     if tc.mtc_enabled && !port_ok(&tc.mtc_port) {
         push(
+            Area::Timecode,
             Severity::Error,
             None,
             format!("MTC port \"{}\" not found", tc.mtc_port),
@@ -109,6 +127,7 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
     for alias in &show.midi_ports {
         if !env.midi_ports.contains(&alias.device) {
             push(
+                Area::Midi,
                 Severity::Warning,
                 None,
                 format!("MIDI port \"{}\" ({}) not found", alias.name, alias.device),
@@ -124,27 +143,27 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
         let who = label(&cue.number, &cue.name);
         if !cue.number.is_empty() {
             if let Some(_prev) = numbers.insert(cue.number.clone(), cue.id) {
-                push(Severity::Warning, Some(cue.id), format!("{who}: duplicate cue number"));
+                push(Area::Cues, Severity::Warning, Some(cue.id), format!("{who}: duplicate cue number"));
             }
         }
         if !cue.armed {
-            push(Severity::Info, Some(cue.id), format!("{who} is disarmed"));
+            push(Area::Cues, Severity::Info, Some(cue.id), format!("{who} is disarmed"));
         }
         match &cue.kind {
             CueKind::Audio(a) => {
                 if a.file.is_empty() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: no audio file assigned"));
+                    push(Area::Files, Severity::Error, Some(cue.id), format!("{who}: no audio file assigned"));
                 } else if !resolve_media(env.show_dir, &a.file).is_file() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: file not found: {}", a.file));
+                    push(Area::Files, Severity::Error, Some(cue.id), format!("{who}: file not found: {}", a.file));
                 }
                 for x in &a.routing {
                     if usize::from(x.out) >= n_out {
-                        push(Severity::Error, Some(cue.id), format!("{who}: routed to output {} which is not in the patch", x.out + 1));
+                        push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: routed to output {} which is not in the patch", x.out + 1));
                         break;
                     }
                 }
                 if a.routing.is_empty() && usize::from(a.channels) > n_out {
-                    push(
+                    push(Area::Cues,
                         Severity::Warning,
                         Some(cue.id),
                         format!("{who}: file has {} channels but only {n_out} outputs are patched (extra channels are dropped)", a.channels),
@@ -153,40 +172,40 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
             }
             CueKind::Fade(f) => match f.target {
                 Some(t) if show.cue(t).is_some() => {}
-                _ => push(Severity::Error, Some(cue.id), format!("{who}: fade has no valid target")),
+                _ => push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: fade has no valid target")),
             },
             CueKind::Control(c) => match c.target {
                 Some(t) if show.cue(t).is_some() => {}
-                _ => push(Severity::Error, Some(cue.id), format!("{who}: control cue has no valid target")),
+                _ => push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: control cue has no valid target")),
             },
             CueKind::Midi(m) => {
                 if !port_ok(&m.port) {
-                    push(Severity::Error, Some(cue.id), format!("{who}: MIDI port \"{}\" not found", m.port));
+                    push(Area::Midi, Severity::Error, Some(cue.id), format!("{who}: MIDI port \"{}\" not found", m.port));
                 }
                 if let Err(e) = m.message.to_bytes() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: {e}"));
                 }
             }
             CueKind::Http(r) => {
                 if let Err(e) = r.validate() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: {e}"));
                 }
             }
             CueKind::Music(m) => {
                 if !cfg!(target_os = "macos") {
-                    push(Severity::Warning, Some(cue.id), format!("{who}: music cues only work on a Mac"));
+                    push(Area::Cues, Severity::Warning, Some(cue.id), format!("{who}: music cues only work on a Mac"));
                 } else if let Err(e) = m.validate() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: {e}"));
                 }
             }
             CueKind::Osc(m) => {
                 if let Err(e) = m.validate() {
-                    push(Severity::Error, Some(cue.id), format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, Some(cue.id), format!("{who}: {e}"));
                 }
             }
             CueKind::Group(g) => {
                 if g.children.is_empty() {
-                    push(Severity::Warning, Some(cue.id), format!("{who}: group is empty"));
+                    push(Area::Cues, Severity::Warning, Some(cue.id), format!("{who}: group is empty"));
                 }
             }
             CueKind::Timecode(_) | CueKind::Memo => {}
@@ -198,18 +217,19 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
             crate::model::PanicMessage::Midi { port, message } => {
                 if !port_ok(port) {
                     push(
+                        Area::Midi,
                         Severity::Error,
                         None,
                         format!("{who}: MIDI port \"{port}\" not found"),
                     );
                 }
                 if let Err(e) = message.to_bytes() {
-                    push(Severity::Error, None, format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, None, format!("{who}: {e}"));
                 }
             }
             crate::model::PanicMessage::Osc(o) => {
                 if let Err(e) = o.validate() {
-                    push(Severity::Error, None, format!("{who}: {e}"));
+                    push(Area::Cues, Severity::Error, None, format!("{who}: {e}"));
                 }
             }
         }
@@ -226,7 +246,7 @@ pub fn check(show: &Show, env: &Environment<'_>) -> Vec<Issue> {
 fn check_inputs(
     show: &Show,
     env: &Environment<'_>,
-    push: &mut impl FnMut(Severity, Option<CueId>, String),
+    push: &mut impl FnMut(Area, Severity, Option<CueId>, String),
 ) {
     use crate::model::{MidiInputMode, TcInputKind, TcSource};
     let input_ok = |name: &str| {
@@ -237,6 +257,7 @@ fn check_inputs(
     if mi.mode == MidiInputMode::Selected {
         if mi.ports.is_empty() {
             push(
+                Area::Midi,
                 Severity::Warning,
                 None,
                 "MIDI input is set to selected ports, but no port is selected".into(),
@@ -245,6 +266,7 @@ fn check_inputs(
         for p in &mi.ports {
             if !input_ok(p) {
                 push(
+                    Area::Midi,
                     Severity::Warning,
                     None,
                     format!("MIDI input port \"{p}\" not found"),
@@ -255,6 +277,7 @@ fn check_inputs(
     let listening = mi.mode != MidiInputMode::None;
     if !listening && (!mi.mappings.is_empty() || mi.msc.enabled) {
         push(
+            Area::Midi,
             Severity::Warning,
             None,
             "MIDI remote control / MSC is set up, but no MIDI input port is listened to".into(),
@@ -263,6 +286,7 @@ fn check_inputs(
     for (i, m) in mi.mappings.iter().enumerate() {
         if m.action.needs_cue() && show.find_by_number(m.cue_number.trim()).is_none() {
             push(
+                Area::Midi,
                 Severity::Warning,
                 None,
                 format!(
@@ -274,6 +298,7 @@ fn check_inputs(
         }
         if !m.port.is_empty() && !input_ok(&m.port) {
             push(
+                Area::Midi,
                 Severity::Warning,
                 None,
                 format!(
@@ -293,6 +318,7 @@ fn check_inputs(
             if tc.input.mtc_port.is_empty() {
                 if !listening {
                     push(
+                        Area::Timecode,
                         Severity::Error,
                         None,
                         "Timecode input: no MTC input port chosen and no MIDI input open".into(),
@@ -300,6 +326,7 @@ fn check_inputs(
                 }
             } else if !input_ok(&tc.input.mtc_port) {
                 push(
+                    Area::Timecode,
                     Severity::Error,
                     None,
                     format!(
@@ -314,7 +341,7 @@ fn check_inputs(
                 && (tc.input.mtc_port.is_empty()
                     || show.resolve_midi_port(&tc.input.mtc_port) == out)
             {
-                push(
+                push(Area::Timecode,
                     Severity::Warning,
                     None,
                     format!("MTC is sent to \"{}\" and received from the same port: check for a feedback loop", tc.mtc_port),
@@ -325,11 +352,13 @@ fn check_inputs(
             if let Some(devices) = &env.audio_inputs {
                 match &tc.input.ltc_device {
                     Some(d) if !devices.contains(d) => push(
+                        Area::Timecode,
                         Severity::Error,
                         None,
                         format!("Timecode input: audio input \"{d}\" not found"),
                     ),
                     None if devices.is_empty() => push(
+                        Area::Timecode,
                         Severity::Error,
                         None,
                         "Timecode input: no audio input device available for LTC".into(),

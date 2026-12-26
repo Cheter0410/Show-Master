@@ -22,13 +22,14 @@ impl Maker {
         Self { dir, job: None }
     }
 
-    pub fn start(&mut self, parts: Vec<Part>, sample_rate: u32) {
+    /// All of `parts`, or only the one with index `only`, over and over.
+    pub fn start(&mut self, parts: Vec<Part>, only: Option<usize>, sample_rate: u32) {
         let (tx, rx) = mpsc::channel();
         let dir = self.dir.clone();
         let spawned = std::thread::Builder::new()
             .name("sm-channel-test".into())
             .spawn(move || {
-                let _ = tx.send(make(dir.as_deref(), &parts, sample_rate));
+                let _ = tx.send(make(dir.as_deref(), &parts, only, sample_rate));
             });
         match spawned {
             Ok(_) => self.job = Some(rx),
@@ -60,7 +61,7 @@ impl Maker {
     }
 }
 
-fn make(dir: Option<&Path>, parts: &[Part], sample_rate: u32) -> Made {
+fn make(dir: Option<&Path>, parts: &[Part], only: Option<usize>, sample_rate: u32) -> Made {
     let mut problem = None;
     let mut say = |text: &str| -> Option<Arc<[f32]>> {
         if problem.is_some() {
@@ -75,12 +76,19 @@ fn make(dir: Option<&Path>, parts: &[Part], sample_rate: u32) -> Made {
     let names = parts
         .iter()
         .enumerate()
+        .filter(|(i, _)| only.is_none_or(|o| o == *i))
         .map(|(i, p)| say(&p.name).unwrap_or_else(|| beeps(sample_rate, (i + 1).min(8))))
         .collect::<Vec<_>>();
-    let sub = say(SUB_TEXT).unwrap_or_else(|| beeps(sample_rate, 1));
+    let test = match (only.and_then(|i| Some((i, parts.get(i)?))), names.first()) {
+        (Some((i, part)), Some(name)) => ChannelTest::repeat(i, part, name, sample_rate),
+        _ => {
+            let sub = say(SUB_TEXT).unwrap_or_else(|| beeps(sample_rate, 1));
+            ChannelTest::new(parts, &names, &sub, sample_rate)
+        }
+    };
     let notes = problem
         .map(|e| format!("Output test: beeps instead of the spoken names ({e})"))
         .into_iter()
         .collect();
-    (ChannelTest::new(parts, &names, &sub, sample_rate), notes)
+    (test, notes)
 }

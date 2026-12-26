@@ -139,3 +139,118 @@ async fn light_buttons_are_blocked_in_live() {
     assert!(cmd(&h, press).await.is_err());
     h.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_output_checks_timecode_and_test_pictures() {
+    let (h, _dir, cue) = start("5.1");
+    let set = |m: &str| json!({ "cmd": "set_mode", "mode": m, "force": true });
+    // A "Lantern" on this computer that notes what it is told.
+    let lantern = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    lantern
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let port = lantern.local_addr().unwrap().port();
+    let told = |on: u8| loop {
+        let mut buf = [0u8; 256];
+        let n = lantern.recv(&mut buf).expect("nothing came");
+        // The show check knocks with an empty packet.
+        if n > 0 {
+            assert!(buf.starts_with(b"/lantern/testpicture\0"));
+            assert_eq!(buf[n - 1], on);
+            break;
+        }
+    };
+    let kind =
+        json!({ "type": "osc", "host": "127.0.0.1", "port": port, "address": "/lantern/go" });
+    let add = json!({ "cmd": "add_light_button", "name": "x", "kind": kind });
+    h.command(parse_command(add).unwrap(), Role::Admin, "test")
+        .await
+        .unwrap();
+    let picture = |on: bool| json!({ "cmd": "test_picture", "app": "Lantern", "target": format!("127.0.0.1:{port}"), "on": on });
+    let tc = json!({ "cmd": "timecode_test", "on": true });
+    let checks = json!({ "cmd": "run_checks" });
+    // Neither in Edit nor in Live.
+    for mode in ["edit", "live"] {
+        cmd(&h, set(mode)).await.unwrap();
+        for c in [picture(true), tc.clone(), checks.clone()] {
+            let e = cmd(&h, c).await.unwrap_err();
+            assert!(e.contains("Rehearsal"), "{e}");
+        }
+    }
+    cmd(&h, set("rehearsal")).await.unwrap();
+
+    // One output only.
+    let one = |n: usize| json!({ "cmd": "channel_test", "output": n });
+    assert!(cmd(&h, one(7)).await.is_err());
+    cmd(&h, one(3)).await.unwrap();
+    wait(&h, "center", |t| t["output"] == 3 && t["name"] == "Center").await;
+    let end = Instant::now() + Duration::from_secs(10);
+    while !loud(&h.tick(), 2) {
+        assert!(Instant::now() < end, "silent");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!loud(&h.tick(), 0));
+    cmd(&h, json!({ "cmd": "channel_test", "on": false }))
+        .await
+        .unwrap();
+
+    // The show check: this show has a silent output and one device that is there.
+    cmd(&h, checks).await.unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let s = h.state();
+        if s["checks"]["busy"] == false {
+            assert_eq!(s["checks"]["show"][0]["status"], "error", "null output");
+            assert_eq!(s["checks"]["network"][0]["name"], "Lantern");
+            assert_eq!(s["checks"]["network"][0]["status"], "ok");
+            break;
+        }
+        assert!(Instant::now() < end, "{}", s["checks"]);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Timecode: needs an output; a cue ends it.
+    let e = cmd(&h, tc.clone()).await.unwrap_err();
+    assert!(e.contains("off"), "{e}");
+    cmd(&h, set("edit")).await.unwrap();
+    let on = json!({ "cmd": "update_show", "patch": { "timecode": { "ltc_enabled": true, "ltc_channel": 5 } } });
+    h.command(parse_command(on).unwrap(), Role::Admin, "test")
+        .await
+        .unwrap();
+    cmd(&h, set("rehearsal")).await.unwrap();
+    cmd(&h, tc.clone()).await.unwrap();
+    wait_tick(&h, |t| {
+        t["tc_test"] == true
+            && t["tc"]["position"]
+                .as_str()
+                .is_some_and(|p| p.starts_with("23:50"))
+    })
+    .await;
+    cmd(&h, json!({ "cmd": "start_cue", "cue": cue }))
+        .await
+        .unwrap();
+    wait_tick(&h, |t| t["tc_test"] == false && t["tc"]["running"] == false).await;
+    cmd(&h, json!({ "cmd": "stop_all" })).await.unwrap();
+
+    // The test picture: only where the show or the network knows a Lantern; off with Live.
+    let other =
+        json!({ "cmd": "test_picture", "app": "Lantern", "target": "127.0.0.1:1", "on": true });
+    assert!(cmd(&h, other).await.is_err());
+    cmd(&h, picture(true)).await.unwrap();
+    told(1);
+    cmd(&h, picture(false)).await.unwrap();
+    told(0);
+    cmd(&h, picture(true)).await.unwrap();
+    told(1);
+    cmd(&h, set("live")).await.unwrap();
+    told(0);
+    h.shutdown();
+}
+
+async fn wait_tick(h: &Handle, pred: impl Fn(&Value) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !pred(&h.tick()) {
+        assert!(Instant::now() < end, "{}", h.tick());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}

@@ -65,6 +65,23 @@ impl ChannelTest {
         t
     }
 
+    /// One output says its name again and again (for ten minutes), to find its speaker.
+    pub fn repeat(index: usize, part: &Part, name: &Arc<[f32]>, sample_rate: u32) -> Self {
+        let sr = sample_rate.max(1) as usize;
+        let mut t = Self {
+            segments: Vec::new(),
+            steps: Vec::new(),
+            outputs: vec![part.channel],
+            len: sr / 10,
+            pos: 0,
+        };
+        t.step(index, part, false);
+        while t.len < sr * 600 {
+            t.add(0, name, sr);
+        }
+        t
+    }
+
     fn step(&mut self, index: usize, part: &Part, sub: bool) {
         self.steps.push(Step {
             at: self.len as u64,

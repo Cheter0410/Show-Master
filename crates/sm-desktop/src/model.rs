@@ -52,6 +52,43 @@ pub struct UiState {
     pub beamweaves: Vec<DiscoveredPeer>,
     /// Pulse, the network monitor (`None` in older state documents).
     pub pulse: Option<PulseInfo>,
+    /// The last show check (`None` = not made in this rehearsal).
+    pub checks: Option<ShowCheck>,
+    /// Names of the outputs the output test plays, in its order.
+    pub test_outputs: Vec<String>,
+    /// Lanterns and Beamweaves that can show a test picture.
+    pub screens: Vec<TestScreen>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ShowCheck {
+    pub at_ms: u64,
+    /// Devices are still being asked.
+    pub busy: bool,
+    pub show: Vec<CheckLine>,
+    pub network: Vec<CheckLine>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct CheckLine {
+    pub name: String,
+    /// ok | warn | error | busy | off
+    pub status: String,
+    pub detail: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct TestScreen {
+    /// `Lantern` or `Beamweave`.
+    pub app: String,
+    /// `host:port`
+    pub target: String,
+    pub name: String,
+    /// Its test picture was switched on here.
+    pub on: bool,
 }
 
 /// What Pulse's status page says (asked by this machine, off by default).
@@ -408,6 +445,8 @@ pub struct Tick {
     pub voices: usize,
     pub alarms: Vec<String>,
     pub channel_test: Option<ChannelTest>,
+    /// The timecode test runs.
+    pub tc_test: bool,
 }
 
 /// The output test of Rehearsal mode, while it runs.

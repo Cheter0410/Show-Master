@@ -396,6 +396,14 @@ pub struct Snapshot {
     pub next_auto: Option<f64>,
 }
 
+/// Where the timecode test runs: far from the times shows use, with room before midnight.
+const TC_TEST_START: Timecode = Timecode {
+    hours: 23,
+    minutes: 50,
+    seconds: 0,
+    frames: 0,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Ev {
     Action,
@@ -724,6 +732,8 @@ pub struct Engine {
     /// The timecode was started by a cue of a test list (a test run on the light console):
     /// it must not run on into the show.
     tc_from_test: bool,
+    /// The timecode test runs; where the timecode was before it.
+    tc_test: Option<TcTransport>,
     tc_triggers: Vec<(u64, CueId, ListId)>,
     /// External timecode follower (`timecode.source == external`).
     chase: Option<Chaser>,
@@ -772,6 +782,7 @@ impl Engine {
             tc_pos_fired: false,
             tc_paused_by_transport: false,
             tc_from_test: false,
+            tc_test: None,
             tc_triggers: Vec::new(),
             chase: None,
             chase_key: None,
@@ -808,6 +819,9 @@ impl Engine {
     /// moved by hand (see [`Self::tc_origin`]).
     pub fn set_rehearsal(&mut self, on: bool) {
         self.rehearsal = on;
+        if !on {
+            self.stop_tc_test();
+        }
     }
 
     pub fn rehearsal(&self) -> bool {
@@ -828,6 +842,7 @@ impl Engine {
             for id in test {
                 self.stop_inst(id, t, self.fr(0.05), false, true);
             }
+            self.stop_tc_test();
             if self.tc_from_test && self.tc.running {
                 self.tc_action(&TcAction::Stop, t);
             }
@@ -2701,7 +2716,8 @@ impl Engine {
     }
 
     fn next_tc_trigger(&self) -> Option<(u64, u64)> {
-        if !self.tc.running {
+        // The timecode test starts no cues.
+        if !self.tc.running || self.tc_test.is_some() {
             return None;
         }
         let from = self.tc.anchor_frame + self.tc_next_k;
@@ -2740,10 +2756,62 @@ impl Engine {
         (u128::from(frames) * u128::from(self.sr) * u128::from(den) / u128::from(num)) as u64
     }
 
+    /// Rehearsal: run the generator for a moment, to see whether the timecode arrives. It
+    /// starts no cues and runs at a time of day no show uses.
+    pub fn start_tc_test(&mut self) -> Result<(), String> {
+        if !self.rehearsal {
+            return Err("the timecode test is only available in Rehearsal mode".into());
+        }
+        if self.chase.is_some() {
+            return Err("the timecode comes from outside here, Show Master sends none".into());
+        }
+        if self.tc_test.is_some() {
+            return Ok(());
+        }
+        if self.tc.running {
+            return Err("the timecode is running - stop it first".into());
+        }
+        let rate = self.show.timecode.rate;
+        let t = self.now;
+        self.tc_test = Some(self.tc);
+        self.tc = TcTransport {
+            rate,
+            running: true,
+            anchor_sample: t,
+            anchor_frame: TC_TEST_START.to_frame_number(rate),
+        };
+        self.actions.push(Action::Timecode(self.tc));
+        self.tc_event(t, "test", self.tc.anchor_frame);
+        Ok(())
+    }
+
+    /// End the timecode test: the timecode is where it was before. `false` = none ran.
+    pub fn stop_tc_test(&mut self) -> bool {
+        let Some(before) = self.tc_test.take() else {
+            return false;
+        };
+        let t = self.now;
+        self.tc = TcTransport {
+            anchor_sample: t,
+            ..before
+        };
+        self.actions.push(Action::Timecode(self.tc));
+        self.tc_event(t, "test ended", self.tc.anchor_frame);
+        true
+    }
+
+    pub fn tc_test(&self) -> bool {
+        self.tc_test.is_some()
+    }
+
     fn tc_action(&mut self, action: &TcAction, t: u64) {
         // Paused and resumed it is still the test's timecode.
         if !matches!(action, TcAction::Pause | TcAction::Resume) {
             self.tc_from_test = false;
+        }
+        // The test ends first; stop and pause mean the test.
+        if self.stop_tc_test() && matches!(action, TcAction::Stop | TcAction::Pause) {
+            return;
         }
         if self.chase.is_some() {
             self.tc_action_external(action, t);
@@ -2901,6 +2969,7 @@ impl Engine {
         if !self.rehearsal || self.chase.is_some() {
             return;
         }
+        self.stop_tc_test();
         let Some(origin) = self.tc_origin(cue) else {
             return;
         };
@@ -3054,6 +3123,7 @@ impl Engine {
         self.chase_key = key;
         let rate = tc.rate;
         let start = tc.start.to_frame_number(rate);
+        self.stop_tc_test();
         self.chase =
             key.map(|(rate, _, lock, freewheel)| Chaser::new(rate, self.sr, lock, freewheel));
         // Switching source (or chase settings): the timecode stops; a
@@ -3289,6 +3359,7 @@ impl Engine {
         match cmd {
             Command::Go { list } => self.go(list, t, true),
             Command::StopAll => {
+                self.stop_tc_test();
                 let fade = self.fr(f64::from(self.show.settings.stop_fade_ms) / 1000.0);
                 self.stop_everything(t, fade, false);
                 self.emit(t, EventKind::StopAll);

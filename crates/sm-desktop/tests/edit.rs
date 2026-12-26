@@ -958,3 +958,46 @@ fn light_buttons_and_output_test() {
     assert!(h.query_by_label("Checks").is_none());
     assert!(h.query_by_label("Test outputs").is_none());
 }
+
+/// The other checks of the Checks tab: one output, the show check, timecode, test pictures.
+#[test]
+fn checks_tab() {
+    let env = Env::demo();
+    let mut h = harness(&env);
+    settle(&mut h);
+    let lantern = serde_json::json!({ "type": "osc", "host": "127.0.0.1", "port": 53199, "address": "/lantern/go" });
+    let c = &mut h.state_mut().client;
+    c.send(serde_json::json!({ "cmd": "add_light_button", "name": "Slides", "kind": lantern }));
+    c.send(serde_json::json!({ "cmd": "update_show", "patch": { "timecode": { "ltc_enabled": true, "ltc_channel": 1 } } }));
+    c.send(serde_json::json!({ "cmd": "set_mode", "mode": "rehearsal" }));
+    env.wait(&mut h, "rehearsal mode", |s| s["mode"] == "rehearsal");
+    h.get_by_label("Checks").click();
+    settle(&mut h);
+    h.get_by_label("Check now").click();
+    env.wait(&mut h, "checked", |s| {
+        s["checks"]["busy"] == false && s["checks"]["network"][0]["name"] == "Lantern"
+    });
+    h.get_by_label("Test timecode").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("Test timecode").click();
+    for _ in 0..200 {
+        h.step();
+        if h.state().client.tick.tc_test {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    settle(&mut h);
+    common::shot(&mut h, "sm-checks");
+    h.get_by_label("Stop timecode test").click();
+    settle(&mut h);
+    h.get_by_label("Test output 2").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("Test output 2").click();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !matches!(&h.state().client.tick.channel_test, Some(t) if t.output == 2) {
+        assert!(std::time::Instant::now() < end, "output 2 does not play");
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

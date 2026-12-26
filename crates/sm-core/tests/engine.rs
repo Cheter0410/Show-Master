@@ -2465,3 +2465,38 @@ fn timecode_of_a_test_list_stops_with_live() {
     assert_eq!(run(true), (false, true));
     assert!(run(false).0);
 }
+
+/// The timecode test sends timecode but fires nothing, and the timecode is back where it was.
+#[test]
+fn the_timecode_test_starts_no_cues() {
+    let mut b = B::new();
+    let mut memo = b.child(CueKind::Memo);
+    memo.tc_trigger = Some(Timecode::new(23, 50, 1, 0));
+    b.0.cue_lists[0].cues.push(memo);
+    let mut e = b.engine();
+    assert!(e.start_tc_test().is_err(), "only in Rehearsal");
+    e.set_rehearsal(true);
+    let before = e.snapshot().tc_position;
+    e.drain_events();
+    e.start_tc_test().unwrap();
+    e.advance(3 * u64::from(SR));
+    assert!(e.snapshot().tc.running);
+    assert!(e.snapshot().tc_position.starts_with("23:50:03"));
+    assert!(!e
+        .drain_events()
+        .iter()
+        .any(|x| matches!(x.kind, EventKind::CueStarted { .. })));
+    // Stop ends the test, not the show's timecode.
+    e.command(Command::TcStop).unwrap();
+    assert!(!e.tc_test() && !e.snapshot().tc.running);
+    assert_eq!(e.snapshot().tc_position, before);
+    // A real start in between wins; Live ends a test.
+    e.start_tc_test().unwrap();
+    e.command(Command::TcStart { from: None }).unwrap();
+    assert!(!e.tc_test() && e.snapshot().tc.running);
+    assert!(e.start_tc_test().is_err(), "never into running timecode");
+    e.command(Command::TcStop).unwrap();
+    e.start_tc_test().unwrap();
+    e.set_live(true);
+    assert!(!e.tc_test() && !e.snapshot().tc.running);
+}

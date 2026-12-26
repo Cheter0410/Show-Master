@@ -5,6 +5,7 @@
 
 pub mod channel_test;
 pub mod chase;
+pub mod checks;
 pub mod cuesheet;
 pub mod engine;
 pub mod http_cue;
