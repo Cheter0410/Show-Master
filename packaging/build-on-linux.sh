@@ -47,8 +47,25 @@ else
 fi
 
 # --- Linux -----------------------------------------------------------------
-ui_run "Linux-Programm" cargo build --release --locked -p showmaster
-BIN=target/release/showmaster
+# Linux: built against an old glibc (cargo-zigbuild), so the program also runs on
+# distributions older than this Arch PC (Ubuntu from 20.04 on). A plain cargo build links
+# against the newest glibc here, and the result refuses to start anywhere older.
+GLIBC_MIN=${GLIBC_MIN:-2.31}
+LINUX_OUT=target/x86_64-unknown-linux-gnu/release
+# libasound of this PC wants a newer glibc than GLIBC_MIN; that is fine, the user's own libasound is loaded.
+# glibc_check below makes sure that the program itself needs nothing newer.
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-Wl,--allow-shlib-undefined"
+ui_run "Linux-Programm (glibc $GLIBC_MIN)" cargo zigbuild --release --locked -p showmaster --target "x86_64-unknown-linux-gnu.$GLIBC_MIN"
+glibc_check() {
+  local newest f
+  for f in "$@"; do
+    newest=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -V | tail -n 1)
+    [ "$(printf '%s\n%s\n' "$newest" "$GLIBC_MIN" | sort -V | tail -n 1)" = "$GLIBC_MIN" ] ||
+      { echo "$f needs glibc $newest, allowed is $GLIBC_MIN"; return 1; }
+  done
+}
+BIN=$LINUX_OUT/showmaster
+ui_run "Linux-Programm läuft ab glibc $GLIBC_MIN" glibc_check "$BIN"
 KEY="$V-$(ui_fingerprint "$BIN")"
 
 NAME="showmaster-$V-linux-x86_64"
@@ -66,8 +83,9 @@ FILES+=("$TAR")
 if command -v makepkg >/dev/null 2>&1; then
   PKG=$(ls dist/showmaster-"$V"-*-x86_64.pkg.tar.zst 2>/dev/null | head -n 1 || true)
   make_pkg() {
+    local root=$PWD
     rm -f dist/showmaster-"$V"-*-x86_64.pkg.tar.zst
-    (cd packaging/arch && rm -f ./*.pkg.tar.* && SM_VERSION="$V" makepkg -f --noconfirm --nodeps && mv ./*.pkg.tar.zst ../../dist/)
+    (cd packaging/arch && rm -f ./*.pkg.tar.* && SM_VERSION="$V" SM_BIN="$root/$BIN" makepkg -f --noconfirm --nodeps && mv ./*.pkg.tar.zst ../../dist/)
     rm -rf packaging/arch/pkg packaging/arch/src
   }
   if [ -n "$PKG" ] && ui_fresh "$PKG" "$KEY"; then ui_skip "Arch-Paket" "unverändert"; else
@@ -80,7 +98,7 @@ fi
 
 if command -v cargo-deb >/dev/null 2>&1; then
   DEB=$(ls dist/showmaster_"$V"*.deb 2>/dev/null | head -n 1 || true)
-  make_deb() { cargo deb -p showmaster --locked --no-build && cp target/debian/showmaster_"$V"*.deb dist/; }
+  make_deb() { cargo deb -p showmaster --locked --no-build --target x86_64-unknown-linux-gnu && cp target/x86_64-unknown-linux-gnu/debian/showmaster_"$V"*.deb dist/; }
   if [ -n "$DEB" ] && ui_fresh "$DEB" "$KEY"; then ui_skip "Debian-Paket" "unverändert"; else
     ui_run "Debian-Paket" make_deb
     DEB=$(ls dist/showmaster_"$V"*.deb | head -n 1)

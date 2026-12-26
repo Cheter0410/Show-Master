@@ -38,6 +38,8 @@ tray-icon = { version = "=0.26.1", default-features = false }
 # Linux: StatusNotifierItem over D-Bus (KDE, GNOME with the AppIndicator
 # extension, ...); no GTK main loop or libappindicator needed.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Draws the window frame where the desktop leaves it to the program (Ubuntu's GNOME under Wayland).
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
 ksni = { version = "=0.3.7", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]

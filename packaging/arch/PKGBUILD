@@ -17,7 +17,7 @@ install=showmaster.install
 
 package() {
     local root="$startdir/../.."
-    install -Dm755 "$root/target/release/showmaster" "$pkgdir/usr/bin/showmaster"
+    install -Dm755 "${SM_BIN:-$root/target/release/showmaster}" "$pkgdir/usr/bin/showmaster"
     install -Dm644 "$root/packaging/linux/showmaster.desktop" "$pkgdir/usr/share/applications/showmaster.desktop"
     install -Dm644 "$root/assets/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/showmaster.png"
     install -Dm644 "$root/README.md" "$pkgdir/usr/share/doc/showmaster/README.md"

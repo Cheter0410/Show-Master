@@ -331,3 +331,4 @@ revidieren lassen.
 - 2026-12-25: GO hebt die Pause auf (auch den mitpausierten Timecode). Neue Steuerungs-PIN meldet alle Geräte ab, auch gekoppelte.
 - 2026-12-25: Steht die Uhr des Audiogeräts (abgezogen oder > 1 s still), zählt die Wanduhr weiter (`Still` in `sm-io/hub.rs`). Audio-Befehle rechnen die überbrückte Zeit wieder heraus, damit eine wiederkehrende Ausgabe nicht versetzt läuft.
 - 2026-12-25: OSC mit Wert 0 löst nichts aus (Taster senden beim Loslassen 0), außer die 0 ist der Wert selbst (Pegel, Zeit, Cue-Nummer).
+- 2026-12-26: Das Linux-Programm wird mit cargo-zigbuild gegen glibc 2.31 gebaut (wie der Launcher), damit es auf Ubuntu ab 22.04 läuft; ein normaler Bau auf Arch verlangt die neueste glibc. Den Fensterrahmen unter GNOME/Wayland zeichnet winit selbst (`wayland-csd-adwaita`, nur unter Linux), dort gibt es keinen vom System.

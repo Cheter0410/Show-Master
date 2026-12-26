@@ -54,7 +54,7 @@ showmaster [OPTIONEN] [SHOW.smshow]
 | Windows | `ShowMaster-Setup-x.y.z.exe` | ausführen und durchklicken |
 | Arch Linux | `showmaster-x.y.z-1-x86_64.pkg.tar.zst` | `sudo pacman -U showmaster-*.pkg.tar.zst` |
 | Debian/Ubuntu | `showmaster_x.y.z-1_amd64.deb` | doppelklicken oder `sudo apt install ./showmaster_*.deb` |
-| jedes Linux | `showmaster-x.y.z-linux-x86_64.tar.gz` | entpacken, `showmaster` starten |
+| jedes Linux (Ubuntu ab 22.04, sonst glibc ab 2.31) | `showmaster-x.y.z-linux-x86_64.tar.gz` | entpacken, `showmaster` starten |
 
 **Linux direkt aus dem Repository** (baut und installiert in einem Schritt, auf Arch als echtes Paket;
 erneut ausführen = aktualisieren, `./install.sh --uninstall` entfernt es):
