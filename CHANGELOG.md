@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.2
+
+- Fixed: two commands sent by the window at the same moment, such as a changed value and the switch to Rehearsal, could
+  swap places, and the change was refused. They now always take effect in the order they were made.
+
 ## 1.12.1
 
 - The cue type **Maestro** is gone. Since version 2, Maestro takes no commands: it exports the click track as an audio

@@ -70,16 +70,20 @@ impl Client {
     }
 
     /// Send a command; the result arrives later through [`Client::poll`].
+    /// It is queued here, not in the task that waits for the result: otherwise
+    /// two commands of one frame (an edit, then the mode) could swap places.
     pub fn send(&mut self, cmd: Value) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        match parse_command(cmd) {
-            Ok(command) => {
-                let handle = self.handle.clone();
+        let begun = parse_command(cmd).and_then(|c| self.handle.begin(c, Role::Admin, "desktop"));
+        match begun {
+            Ok(result) => {
                 let tx = self.tx.clone();
                 let repaint = self.repaint.clone();
                 self.rt.spawn(async move {
-                    let result = handle.command(command, Role::Admin, "desktop").await;
+                    let result = result
+                        .await
+                        .unwrap_or_else(|_| Err("runtime stopped".into()));
                     let _ = tx.send((id, result));
                     if let Some(ctx) = repaint {
                         ctx.request_repaint();

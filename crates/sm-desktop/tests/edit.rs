@@ -959,6 +959,35 @@ fn light_buttons_and_output_test() {
     assert!(h.query_by_label("Test outputs").is_none());
 }
 
+/// An edit and the switch to Rehearsal in the same frame: the edit goes first, every time.
+#[test]
+fn commands_of_one_frame_keep_their_order() {
+    let env = Env::demo();
+    let mut h = harness(&env);
+    let c = &mut h.state_mut().client;
+    c.poll();
+    let rounds = 100;
+    for i in 0..rounds {
+        c.send(serde_json::json!({ "cmd": "set_mode", "mode": "edit" }));
+        c.send(
+            serde_json::json!({ "cmd": "update_show", "patch": { "name": format!("Show {i}") } }),
+        );
+        c.send(serde_json::json!({ "cmd": "set_mode", "mode": "rehearsal" }));
+    }
+    let mut replies = Vec::new();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while replies.len() < rounds * 3 {
+        assert!(std::time::Instant::now() < end, "{} replies", replies.len());
+        replies.extend(c.poll());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let refused: Vec<_> = replies.iter().filter(|(_, r)| r.is_err()).collect();
+    assert!(refused.is_empty(), "{refused:?}");
+    env.wait(&mut h, "last name", |s| {
+        s["mode"] == "rehearsal" && s["show"]["name"] == format!("Show {}", rounds - 1)
+    });
+}
+
 /// The other checks of the Checks tab: one output, the show check, timecode, test pictures.
 #[test]
 fn checks_tab() {

@@ -315,6 +315,18 @@ impl Handle {
         role: Role,
         origin: &str,
     ) -> Result<Value, String> {
+        let rx = self.begin(command, role, origin)?;
+        rx.await.map_err(|_| "runtime stopped".to_string())?
+    }
+
+    /// Queue a command now; its result comes over the returned channel. Commands take effect
+    /// in the order of these calls. Never blocks.
+    pub fn begin(
+        &self,
+        command: AnyCommand,
+        role: Role,
+        origin: &str,
+    ) -> Result<oneshot::Receiver<Result<Value, String>>, String> {
         if role < command.required_role() {
             return Err("forbidden".into());
         }
@@ -327,7 +339,7 @@ impl Handle {
                 reply: Some(reply),
             })
             .map_err(|_| "runtime stopped".to_string())?;
-        rx.await.map_err(|_| "runtime stopped".to_string())?
+        Ok(rx)
     }
 
     /// Fire-and-forget (OSC, hotkeys from non-async contexts).
