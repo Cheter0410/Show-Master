@@ -569,9 +569,6 @@ impl Document {
                     "beamweave" => CueKind::Osc(sm_core::osc::OscMessage::beamweave(
                         &sm_core::osc::BeamweaveAction::Go,
                     )),
-                    "maestro" => CueKind::Osc(sm_core::osc::OscMessage::maestro(
-                        sm_core::osc::MaestroAction::Start(1),
-                    )),
                     "http" => CueKind::Http(sm_core::http_cue::HttpRequest::default()),
                     "music" => CueKind::Music(sm_core::music::MusicCue::default()),
                     "timecode" => CueKind::Timecode(TimecodeCue::default()),

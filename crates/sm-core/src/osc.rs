@@ -197,98 +197,11 @@ impl BeamweaveAction {
     }
 }
 
-/// Maestro (the click) listens for OSC on this UDP port once its remote
-/// control is switched on.
-pub const MAESTRO_PORT: u16 = 7481;
-
-/// What a Maestro cue tells the click to do. A Maestro cue is an OSC cue
-/// with one of these messages (address `/maestro/...`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MaestroAction {
-    /// Start song number n of the set list (from 1).
-    Start(i32),
-    /// Start the selected song.
-    Go,
-    Stop,
-    Next,
-    Previous,
-    /// Stop, and ignore the timecode until RESUME.
-    Panic,
-    Resume,
-}
-
-impl MaestroAction {
-    /// The choices of the editor (the song number is edited separately).
-    pub const ALL: [MaestroAction; 7] = [
-        MaestroAction::Start(1),
-        MaestroAction::Go,
-        MaestroAction::Stop,
-        MaestroAction::Next,
-        MaestroAction::Previous,
-        MaestroAction::Panic,
-        MaestroAction::Resume,
-    ];
-
-    pub fn label(self) -> String {
-        match self {
-            MaestroAction::Start(n) => format!("Start song {n}"),
-            MaestroAction::Go => "GO (selected song)".into(),
-            MaestroAction::Stop => "Stop".into(),
-            MaestroAction::Next => "Select next song".into(),
-            MaestroAction::Previous => "Select previous song".into(),
-            MaestroAction::Panic => "PANIC (stop, ignore timecode)".into(),
-            MaestroAction::Resume => "Resume timecode".into(),
-        }
-    }
-
-    /// Same choice, ignoring the song number.
-    pub fn same_kind(self, other: MaestroAction) -> bool {
-        std::mem::discriminant(&self) == std::mem::discriminant(&other)
-    }
-
-    pub fn address_args(self) -> (&'static str, Vec<OscArg>) {
-        match self {
-            MaestroAction::Start(n) => ("/maestro/start", vec![OscArg::Int(n.max(1))]),
-            MaestroAction::Go => ("/maestro/go", vec![]),
-            MaestroAction::Stop => ("/maestro/stop", vec![]),
-            MaestroAction::Next => ("/maestro/next", vec![]),
-            MaestroAction::Previous => ("/maestro/previous", vec![]),
-            MaestroAction::Panic => ("/maestro/panic", vec![]),
-            MaestroAction::Resume => ("/maestro/resume", vec![]),
-        }
-    }
-}
-
 impl OscMessage {
-    /// A message for Maestro on this computer.
-    pub fn maestro(action: MaestroAction) -> Self {
-        let (address, args) = action.address_args();
-        Self {
-            host: "127.0.0.1".into(),
-            port: MAESTRO_PORT,
-            address: address.into(),
-            args,
-        }
-    }
-
-    /// The Maestro action this message is, if it is one.
-    pub fn maestro_action(&self) -> Option<MaestroAction> {
-        let first = self.args.first().and_then(|a| match a {
-            OscArg::Int(i) => Some(*i),
-            OscArg::Float(f) => Some(f.round() as i32),
-            OscArg::Bool(b) => Some(i32::from(*b)),
-            OscArg::String(s) => s.trim().parse().ok(),
-        });
-        Some(match self.address.trim_end_matches('/') {
-            "/maestro/start" => MaestroAction::Start(first.unwrap_or(1)),
-            "/maestro/go" => MaestroAction::Go,
-            "/maestro/stop" => MaestroAction::Stop,
-            "/maestro/next" => MaestroAction::Next,
-            "/maestro/previous" => MaestroAction::Previous,
-            "/maestro/panic" => MaestroAction::Panic,
-            "/maestro/resume" => MaestroAction::Resume,
-            _ => return None,
-        })
+    /// A command for Maestro 1. Show Master had a cue type for these; Maestro
+    /// takes none since version 2. Old shows keep them as plain OSC cues.
+    pub fn is_for_maestro(&self) -> bool {
+        self.address.starts_with("/maestro/")
     }
 
     /// A message for Beamweave on this computer.
@@ -554,28 +467,29 @@ pub fn format_args(args: &[OscArg]) -> String {
 #[allow(clippy::unwrap_used)]
 mod tests {
 
+    use super::*;
+
     #[test]
-    fn maestro_cues_send_what_maestro_reads() {
-        // Maestro (mae-net/remote.rs) reads `/maestro/<command>` with an int.
-        let m = OscMessage::maestro(MaestroAction::Start(3));
-        assert_eq!(m.target(), "127.0.0.1:7481");
+    fn maestro_cues_of_old_shows_stay_osc_cues() {
+        // As Show Master 1.2 to 1.12.0 saved them.
+        let saved =
+            r#"{"type":"osc","host":"10.0.0.7","port":7481,"address":"/maestro/start","args":[3]}"#;
+        let kind: crate::model::CueKind = serde_json::from_str(saved).unwrap();
+        let crate::model::CueKind::Osc(m) = &kind else {
+            panic!("not an OSC cue");
+        };
+        assert!(m.is_for_maestro());
+        assert_eq!(m.target(), "10.0.0.7:7481");
         let mut want = b"/maestro/start\0\0,i\0\0".to_vec();
         want.extend_from_slice(&3i32.to_be_bytes());
         assert_eq!(m.encode().unwrap(), want);
-        for a in MaestroAction::ALL {
-            let m = OscMessage::maestro(a);
-            assert_eq!(m.maestro_action(), Some(a));
-            assert_eq!(m.lantern_action(), None);
-            m.encode().unwrap();
-        }
         assert_eq!(
-            OscMessage::lantern(LanternAction::Go).maestro_action(),
-            None
+            serde_json::to_value(&kind).unwrap(),
+            serde_json::from_str::<serde_json::Value>(saved).unwrap()
         );
-        assert_eq!(OscMessage::default().maestro_action(), None);
+        assert!(!OscMessage::default().is_for_maestro());
+        assert!(!OscMessage::lantern(LanternAction::Go).is_for_maestro());
     }
-
-    use super::*;
 
     #[test]
     fn encodes_osc_1_0() {

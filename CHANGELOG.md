@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.1
+
+- The cue type **Maestro** is gone. Since version 2, Maestro takes no commands: it exports the click track as an audio
+  file, and Show Master plays it like any other. Maestro cues in saved shows stay as they are and now appear as OSC cues,
+  with a note in the inspector. They still send the same message, for a computer that runs Maestro 1.
+
 ## 1.12.0
 
 More on the **Checks** tab (Rehearsal only, also on the tablet):
