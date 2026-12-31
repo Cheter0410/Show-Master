@@ -60,7 +60,7 @@ pub enum SysCommand {
     RehearsalNote {
         text: String,
     },
-    /// Rehearsal only: say every output's name on it, with a subwoofer test on the front
+    /// Rehearsal only: say every output's name on it, with a subwoofer test at the end, on the main
     /// ones (`on`: start or stop; without it, whichever fits).
     ChannelTest {
         #[serde(default)]

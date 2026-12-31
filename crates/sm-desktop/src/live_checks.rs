@@ -183,7 +183,7 @@ fn outputs(app: &mut App, ui: &mut egui::Ui, h: f32) {
     head(
         ui,
         "Sound",
-        "Every output says its name. The front outputs add a subwoofer test: 5 s of noise below 100 Hz.",
+        "Every output says its name. Last comes a subwoofer test on the main outputs together: 5 s of noise below 100 Hz.",
     );
     let free = app.client.tick.active.is_empty();
     let mut on = None;
@@ -215,7 +215,7 @@ fn outputs(app: &mut App, ui: &mut egui::Ui, h: f32) {
             let now = match (t.output, t.sub) {
                 (0, _) => "Preparing the voice…".to_string(),
                 (n, false) => format!("Output {n}: {}", t.name),
-                (n, true) => format!("Output {n}: {} · Subwoofer", t.name),
+                (_, true) => format!("Subwoofer test: {}", t.name),
             };
             ui.label(RichText::new(now).size(18.0).strong());
         }

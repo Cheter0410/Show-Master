@@ -17,17 +17,18 @@ const HIGH_CUT: f64 = 100.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     pub at: u64,
-    /// Which output (0-based) and its name.
+    /// Which output (0-based) and its name; of the subwoofer test the first one, and all names.
     pub index: usize,
     pub name: String,
-    /// The subwoofer noise.
+    /// The subwoofer test.
     pub sub: bool,
 }
 
 struct Segment {
-    channel: usize,
+    channels: Vec<usize>,
     at: usize,
     audio: Arc<[f32]>,
+    gain: f32,
 }
 
 /// The whole test, ready to play.
@@ -41,7 +42,8 @@ pub struct ChannelTest {
 }
 
 impl ChannelTest {
-    /// `names[i]` is the speech for `parts[i]`, `sub` the one before the noise.
+    /// `names[i]` is the speech for `parts[i]`, `sub` the one before the noise. The subwoofer
+    /// test comes last, on the main outputs at the same time.
     pub fn new(parts: &[Part], names: &[Arc<[f32]>], sub: &Arc<[f32]>, sample_rate: u32) -> Self {
         let sr = f64::from(sample_rate.max(1));
         let gap = |s: f64| (s * sr) as usize;
@@ -54,13 +56,18 @@ impl ChannelTest {
             pos: 0,
         };
         for (index, (p, name)) in parts.iter().zip(names).enumerate() {
-            t.step(index, p, false);
-            t.add(index, name, gap(0.5));
-            if p.sub {
-                t.add(index, sub, gap(0.4));
-                t.step(index, p, true);
-                t.add(index, &noise, gap(0.5));
-            }
+            t.step(index, &p.name, false);
+            t.add(vec![index], name, 1.0, gap(0.5));
+        }
+        let mains = || parts.iter().enumerate().filter(|(_, p)| p.main);
+        if let Some((first, _)) = mains().next() {
+            let on: Vec<usize> = mains().map(|(i, _)| i).collect();
+            let names: Vec<&str> = mains().map(|(_, p)| p.name.as_str()).collect();
+            // The same bass from every main adds up: together as loud as one alone.
+            let gain = 1.0 / on.len() as f32;
+            t.step(first, &names.join(" + "), true);
+            t.add(on.clone(), sub, gain, gap(0.4));
+            t.add(on, &noise, gain, gap(0.5));
         }
         t
     }
@@ -75,27 +82,28 @@ impl ChannelTest {
             len: sr / 10,
             pos: 0,
         };
-        t.step(index, part, false);
+        t.step(index, &part.name, false);
         while t.len < sr * 600 {
-            t.add(0, name, sr);
+            t.add(vec![0], name, 1.0, sr);
         }
         t
     }
 
-    fn step(&mut self, index: usize, part: &Part, sub: bool) {
+    fn step(&mut self, index: usize, name: &str, sub: bool) {
         self.steps.push(Step {
             at: self.len as u64,
             index,
-            name: part.name.clone(),
+            name: name.to_string(),
             sub,
         });
     }
 
-    fn add(&mut self, channel: usize, audio: &Arc<[f32]>, gap: usize) {
+    fn add(&mut self, channels: Vec<usize>, audio: &Arc<[f32]>, gain: f32, gap: usize) {
         self.segments.push(Segment {
-            channel,
+            channels,
             at: self.len,
             audio: audio.clone(),
+            gain,
         });
         self.len += audio.len() + gap;
     }
@@ -119,7 +127,9 @@ impl SampleSource for ChannelTest {
         for s in &self.segments {
             let end = s.at + s.audio.len();
             for t in from.max(s.at)..to.min(end) {
-                out[(t - from) * ch + s.channel] = s.audio[t - s.at];
+                for c in &s.channels {
+                    out[(t - from) * ch + c] = s.audio[t - s.at] * s.gain;
+                }
             }
         }
         self.pos = to;
@@ -260,36 +270,51 @@ mod tests {
     }
 
     #[test]
-    fn every_part_plays_on_its_own_channel() {
-        let part = |channel, name: &str, sub| Part {
+    fn names_one_by_one_then_the_subwoofers_on_the_mains_together() {
+        let part = |channel, name: &str, main| Part {
             channel,
             name: name.into(),
-            sub,
+            main,
         };
-        let parts = [part(0, "Front Left", true), part(5, "Bar", false)];
+        let parts = [
+            part(0, "Front Left", true),
+            part(1, "Front Right", true),
+            part(5, "Bar", false),
+        ];
         let word: Arc<[f32]> = vec![0.5; 4_800].into();
-        let mut t = ChannelTest::new(&parts, &[word.clone(), word.clone()], &word, 48_000);
-        assert_eq!(t.outputs, [0, 5]);
+        let mut t = ChannelTest::new(&parts, &vec![word.clone(); 3], &word, 48_000);
+        assert_eq!(t.outputs, [0, 1, 5]);
         let steps: Vec<(usize, bool)> = t.steps.iter().map(|s| (s.index, s.sub)).collect();
-        assert_eq!(steps, [(0, false), (0, true), (1, false)]);
-        let second = t.steps[2].at as usize;
-        assert!(second > 5 * 48_000);
+        assert_eq!(steps, [(0, false), (1, false), (2, false), (0, true)]);
+        assert_eq!(t.steps[3].name, "Front Left + Front Right");
+        let at: Vec<usize> = t.steps.iter().map(|s| s.at as usize).collect();
         let total = t.total_frames().unwrap() as usize;
+        assert!(total - at[3] > 5 * 48_000);
         let mut all = Vec::new();
-        let mut buf = vec![0.0; 2 * 1_000];
+        let mut buf = vec![0.0; 3 * 1_000];
         loop {
             let n = t.read(&mut buf);
             if n == 0 {
                 break;
             }
-            all.extend_from_slice(&buf[..n * 2]);
+            all.extend_from_slice(&buf[..n * 3]);
         }
-        assert_eq!(all.len(), total * 2);
-        for (i, f) in all.chunks_exact(2).enumerate() {
-            assert!(f[0] == 0.0 || i < second);
-            assert!(f[1] == 0.0 || i >= second);
+        assert_eq!(all.len(), total * 3);
+        for (i, f) in all.chunks_exact(3).enumerate() {
+            let now = at.iter().rposition(|a| *a <= i);
+            if now == Some(3) {
+                assert_eq!((f[0], f[2]), (f[1], 0.0));
+            } else {
+                for (c, s) in f.iter().enumerate() {
+                    assert!(*s == 0.0 || now == Some(c));
+                }
+            }
         }
-        assert_eq!(all[second * 2 + 1], 0.5);
+        assert_eq!(all[at[1] * 3 + 1], 0.5);
+        // Two mains together: half the level each.
+        assert_eq!(all[at[3] * 3], 0.25);
+        let noise = &all[(at[3] + 48_000) * 3..];
+        assert!(noise.iter().any(|s| s.abs() > 0.02));
     }
 
     #[test]

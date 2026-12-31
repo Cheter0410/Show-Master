@@ -71,7 +71,20 @@ async fn the_output_test_plays_in_rehearsal_only() {
         t = h.tick();
     }
     assert!(!loud(&t, 1), "{}", t["meters"]);
-    wait(&h, "subwoofer", |t| t["sub"] == true && t["output"] == 1).await;
+    wait(&h, "right", |t| {
+        t["name"] == "Front Right" && t["sub"] == false
+    })
+    .await;
+    // Last the subwoofers, on both at the same time.
+    wait(&h, "subwoofer", |t| {
+        t["sub"] == true && t["name"] == "Front Left + Front Right"
+    })
+    .await;
+    let end = Instant::now() + Duration::from_secs(10);
+    while !(loud(&h.tick(), 0) && loud(&h.tick(), 1)) {
+        assert!(Instant::now() < end, "not on both: {}", h.tick()["meters"]);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     // Live ends it at once and refuses it.
     cmd(&h, json!({ "cmd": "set_mode", "mode": "live" }))
         .await

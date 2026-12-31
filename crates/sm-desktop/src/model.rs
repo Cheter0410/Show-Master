@@ -456,7 +456,7 @@ pub struct ChannelTest {
     /// Which output (from 1); 0 = being prepared.
     pub output: usize,
     pub name: String,
-    /// The subwoofer noise.
+    /// The subwoofer test at the end; `name` has all outputs it plays on.
     pub sub: bool,
 }
 

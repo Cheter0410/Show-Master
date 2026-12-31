@@ -282,6 +282,21 @@ fn release_loop_button_on_a_vamping_cue() {
 fn optional_waveform_shows_the_cue_standing_by_and_playing() {
     let env = Env::demo();
     let mut h = env.harness();
+    let cue = env.state()["show"]["cue_lists"][0]["cues"][0]["id"].clone();
+    // The last one is after the end of the cue: not shown.
+    let markers = serde_json::json!([
+        { "name": "Verse", "time": 0.5 },
+        { "name": "Bridge", "time": 0.52 },
+        { "name": "", "time": 1.0 },
+        { "name": "The very last chorus", "time": 1.95 },
+        { "name": "Gone", "time": 9.0 },
+    ]);
+    h.state_mut().client.send(serde_json::json!({
+        "cmd": "update_cue", "cue": cue, "patch": { "kind": { "markers": markers } }
+    }));
+    env.wait(&mut h, "markers", |s| {
+        s["show"]["cue_lists"][0]["cues"][0]["kind"]["markers"][4]["name"] == "Gone"
+    });
     go_live(&env, &mut h);
     assert!(!h.state().prefs.live_waveform, "off unless switched on");
     assert!(h.query_by_label_contains("Waveform: ").is_none());
@@ -290,6 +305,7 @@ fn optional_waveform_shows_the_cue_standing_by_and_playing() {
     assert!(h.state().prefs.live_waveform);
     // Cue 1 (audio) stands by: shown dimmed from where GO starts it.
     h.get_by_label_contains("Waveform: Standing by  1 ");
+    h.get_by_label_contains(", 4 markers");
     shot(&mut h, "live-waveform-standby");
     h.get_by_label("GO").click();
     env.wait(&mut h, "cue running", |_| !active(&env).is_empty());

@@ -60,7 +60,7 @@ function Outputs() {
   return (
     <section>
       <h3>Sound</h3>
-      <p className="muted">Every output says its name. The front outputs add a subwoofer test: 5 s of noise below 100 Hz.</p>
+      <p className="muted">Every output says its name. Last comes a subwoofer test on the main outputs together: 5 s of noise below 100 Hz.</p>
       <div className="checks-row">
         {test ? (
           <>
@@ -68,7 +68,7 @@ function Outputs() {
               <IconStop /> Stop test
             </button>
             <b className="checks-now" role="status">
-              {test.output === 0 ? "Preparing the voice…" : `Output ${test.output}: ${test.name}${test.sub ? " · Subwoofer" : ""}`}
+              {test.output === 0 ? "Preparing the voice…" : test.sub ? `Subwoofer test: ${test.name}` : `Output ${test.output}: ${test.name}`}
             </b>
           </>
         ) : (

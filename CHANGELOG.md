@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.0
+
+- **Markers in the waveform** above the cue list in Rehearsal and Live: a line with its name for each marker of the audio
+  cue, as in the editor. A name with no room before the next one is left out, its line stays.
+- **Output test:** the subwoofer test now comes last, after all outputs have said their names, and plays on both main
+  outputs at the same time (together as loud as one output before). Center and other outputs no longer have one.
+
 ## 1.12.2
 
 - Fixed: two commands sent by the window at the same moment, such as a changed value and the switch to Rehearsal, could

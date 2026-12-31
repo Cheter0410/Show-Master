@@ -1,6 +1,6 @@
 //! Optional waveform strip in Live mode (Setup > General > This computer, or
 //! the "Waveform" box above the cue list): the audio cue playing - the one
-//! started last - with its loops and the playhead; when nothing plays, the
+//! started last - with its loops, markers and the playhead; when nothing plays, the
 //! audio cue standing by, dimmed, from where GO starts it.
 
 use super::{card, child};
@@ -76,6 +76,44 @@ fn pick(app: &App) -> Option<Shown> {
     })
 }
 
+/// Markers of the cue: a line with the name at the top, as in the editor. A name with no room
+/// before the next one is left out; the line stays.
+fn markers(
+    painter: &egui::Painter,
+    wave: Rect,
+    a: &AudioCue,
+    (start, end): (f64, f64),
+    x_of: impl Fn(f64) -> f32,
+) {
+    let mut free = wave.left();
+    for (i, m) in a.markers.iter().enumerate() {
+        if m.time < start || m.time > end {
+            continue;
+        }
+        let x = x_of(m.time);
+        painter.vline(x, wave.y_range(), Stroke::new(1.5, theme::NEXT));
+        let name = match m.name.trim() {
+            "" => format!("Marker {}", i + 1),
+            n => n.to_string(),
+        };
+        let g = painter.layout_no_wrap(name, FontId::proportional(12.0), theme::NEXT);
+        let size = g.size() + vec2(6.0, 2.0);
+        // Near the right edge the name stands left of its line.
+        let left = if x + size.x <= wave.right() {
+            x
+        } else {
+            x - size.x
+        };
+        if left < free {
+            continue;
+        }
+        let tag = Rect::from_min_size(pos2(left, wave.top()), size);
+        painter.rect_filled(tag, 2.0, Color32::from_black_alpha(170));
+        painter.galley(tag.min + vec2(3.0, 1.0), g, theme::NEXT);
+        free = tag.right() + 2.0;
+    }
+}
+
 pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     card(ui, rect, hc);
     let inner = rect.shrink(8.0);
@@ -125,7 +163,19 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
     if sh.others > 0 {
         title.push_str(&format!("   (+{} more)", sh.others));
     }
-    say(ui, title.clone());
+    let shown = (a.markers.iter())
+        .filter(|m| {
+            (a.start.max(0.0)..=a.end.or(a.file_duration).unwrap_or(f64::MAX)).contains(&m.time)
+        })
+        .count();
+    say(
+        ui,
+        match shown {
+            0 => title.clone(),
+            1 => format!("{title}, 1 marker"),
+            n => format!("{title}, {n} markers"),
+        },
+    );
     painter.text(
         inner.left_top(),
         Align2::LEFT_TOP,
@@ -264,6 +314,7 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui, rect: Rect, hc: bool) {
         }
         WaveView::Ready(_) => {}
     }
+    markers(&painter, wave, a, (start, end), x_of);
     // Playhead.
     if let Some(p) = sh.pos {
         let x = x_of(p);

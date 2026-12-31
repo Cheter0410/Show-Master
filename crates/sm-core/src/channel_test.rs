@@ -1,6 +1,6 @@
 //! The channel test of Rehearsal mode: which output says what. Two outputs
 //! are "Front Left" and "Front Right"; with more, each output says its name.
-//! Front outputs (and a subwoofer output) add a subwoofer test.
+//! After all names comes the subwoofer test, on the main outputs together.
 
 use crate::model::OutputDef;
 
@@ -14,8 +14,8 @@ pub struct Part {
     pub channel: u16,
     /// Spoken, and shown while it plays.
     pub name: String,
-    /// Followed by the subwoofer test.
-    pub sub: bool,
+    /// Main output: takes part in the subwoofer test at the end.
+    pub main: bool,
 }
 
 /// What a voice says for the usual short speaker names; other names are said as they are.
@@ -38,11 +38,9 @@ fn spoken(label: &str) -> String {
     .to_string()
 }
 
-fn has_sub(name: &str) -> bool {
+fn is_main(name: &str) -> bool {
     let n = name.to_lowercase();
-    matches!(n.as_str(), "center" | "mono" | "subwoofer")
-        || n.starts_with("front")
-        || n.starts_with("main")
+    n == "mono" || n.starts_with("front l") || n.starts_with("front r") || n.starts_with("main")
 }
 
 /// The test of every output of the patch, in its order. Outputs the audio device does not
@@ -60,14 +58,14 @@ pub fn parts(outputs: &[OutputDef], device_channels: usize) -> Vec<Part> {
             };
             Part {
                 channel: o.channel,
-                sub: has_sub(&name),
+                main: is_main(&name),
                 name,
             }
         })
         .collect();
-    // Names that say nothing about the place: the first two are the front.
-    if !parts.iter().any(|p| p.sub) {
-        parts.iter_mut().take(2).for_each(|p| p.sub = true);
+    // Names that say nothing about the place: the first two are the mains.
+    if !parts.iter().any(|p| p.main) {
+        parts.iter_mut().take(2).for_each(|p| p.main = true);
     }
     parts.retain(|p| usize::from(p.channel) < device_channels);
     parts
@@ -89,7 +87,7 @@ mod tests {
             .collect();
         parts(&outputs, 64)
             .into_iter()
-            .map(|p| (p.name, p.sub))
+            .map(|p| (p.name, p.main))
             .collect()
     }
 
@@ -123,9 +121,10 @@ mod tests {
             ]
         );
         let p = OutputPatch::from_layout("5.1").map(|p| parts(&p.outputs, 64));
-        let p: Vec<(String, bool)> = p.into_iter().flatten().map(|p| (p.name, p.sub)).collect();
-        assert_eq!(p[2], ("Center".into(), true));
-        assert_eq!(p[3], ("Subwoofer".into(), true));
+        let p: Vec<(String, bool)> = p.into_iter().flatten().map(|p| (p.name, p.main)).collect();
+        let mains: Vec<bool> = p.iter().map(|p| p.1).collect();
+        assert_eq!(mains, [true, true, false, false, false, false]);
+        assert_eq!(p[3].0, "Subwoofer");
         assert_eq!(p[4], ("Left Surround".into(), false));
     }
 
