@@ -1,4 +1,5 @@
-//! Spoken words for the channel test, by the computer's own voice (offline).
+//! Spoken words for the channel test that were not recorded (`recorded.rs`), by the computer's own
+//! voice (offline), a man's as in the recordings where there is one.
 //! Each text is spoken once and kept as a WAV file for every show.
 
 use sm_audio::{FileSource, FileSourceOpts, SampleSource};
@@ -28,7 +29,8 @@ fn file_for(dir: &Path, text: &str) -> PathBuf {
     let hash = text.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
-    dir.join(format!("{clean}-{hash:08x}.wav"))
+    // Another voice, another name: files of the one before are not used.
+    dir.join(format!("{clean}-{hash:08x}-m.wav"))
 }
 
 fn read(file: &Path, sample_rate: u32) -> Result<Vec<f32>, String> {
@@ -95,7 +97,7 @@ fn pick_voice(list: &str) -> Option<String> {
             locale.starts_with("en").then_some((name.trim(), locale))
         })
         .collect();
-    ["Samantha", "Daniel"]
+    ["Daniel", "Samantha"]
         .iter()
         .find_map(|n| english.iter().find(|(f, _)| f == n))
         .or_else(|| english.iter().find(|(_, l)| *l == "en_US"))
@@ -137,7 +139,8 @@ fn run(input: &Path, to: &Path) -> Result<(), String> {
         Add-Type -AssemblyName System.Speech; \
         $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
         $v = $s.GetInstalledVoices() | Where-Object { $_.Enabled } | \
-            Sort-Object { $_.VoiceInfo.Culture.TwoLetterISOLanguageName -ne 'en' } | \
+            Sort-Object { $_.VoiceInfo.Culture.TwoLetterISOLanguageName -ne 'en' }, \
+                { $_.VoiceInfo.Gender -ne 'Male' } | \
             Select-Object -First 1; \
         if (-not $v) { throw 'no voice is installed' }; \
         $s.SelectVoice($v.VoiceInfo.Name); \

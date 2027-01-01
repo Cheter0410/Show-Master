@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1
+
+- **Output test** with a recorded voice for the usual names: front, center, surrounds, subwoofer, mono, Atmo Speakers,
+  Click, Monitor (left, right, front, back, center) and Output 1 to 8. Short and German names find it too ("Mon L",
+  "Monitor links", "Atmo"). Other names are still spoken by the computer, now with a man's voice where there is one.
+
 ## 1.13.0
 
 - **Markers in the waveform** above the cue list in Rehearsal and Live: a line with its name for each marker of the audio

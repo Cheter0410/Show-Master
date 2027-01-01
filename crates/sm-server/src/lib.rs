@@ -9,6 +9,7 @@ pub mod link;
 pub mod osc;
 pub mod pairing;
 pub mod pulse;
+mod recorded;
 pub mod runtime;
 mod saver;
 mod speech;

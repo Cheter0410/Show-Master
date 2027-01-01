@@ -18,24 +18,62 @@ pub struct Part {
     pub main: bool,
 }
 
-/// What a voice says for the usual short speaker names; other names are said as they are.
+/// What a voice says for the usual names of outputs, also short or German ones; other names are
+/// said as they are. There are recordings of what comes out here (sm-server, `recorded.rs`).
 fn spoken(label: &str) -> String {
     let l = label.trim();
-    match l.to_lowercase().as_str() {
-        "l" | "left" | "fl" => "Front Left",
-        "r" | "right" | "fr" => "Front Right",
-        "c" | "center" | "centre" => "Center",
-        "m" | "mono" => "Mono",
-        "lfe" | "sub" | "subs" | "subwoofer" => "Subwoofer",
-        "ls" => "Left Surround",
-        "rs" => "Right Surround",
-        "lss" => "Left Side Surround",
-        "rss" => "Right Side Surround",
-        "lrs" => "Left Rear Surround",
-        "rrs" => "Right Rear Surround",
+    let low = l.to_lowercase();
+    let words: Vec<&str> = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if let Some(name) = monitor(&words) {
+        return name;
+    }
+    match words.as_slice() {
+        ["l" | "left" | "links" | "fl"] | ["front" | "main", "l" | "left" | "links"] => {
+            "Front Left"
+        }
+        ["r" | "right" | "rechts" | "fr"] | ["front" | "main", "r" | "right" | "rechts"] => {
+            "Front Right"
+        }
+        ["c" | "center" | "centre"] => "Center",
+        ["m" | "mono"] => "Mono",
+        ["lfe" | "sub" | "subs" | "subwoofer"] => "Subwoofer",
+        ["atmo" | "atmos"] | ["atmo", "speaker" | "speakers" | "lautsprecher"] => "Atmo Speakers",
+        ["click" | "klick"] | ["click", "track"] => "Click",
+        ["ls"] | ["surround", "l" | "left" | "links"] | ["left", "surround"] => "Left Surround",
+        ["rs"] | ["surround", "r" | "right" | "rechts"] | ["right", "surround"] => "Right Surround",
+        ["lss"] | ["left", "side", "surround"] => "Left Side Surround",
+        ["rss"] | ["right", "side", "surround"] => "Right Side Surround",
+        ["lrs"] | ["left", "rear", "surround"] => "Left Rear Surround",
+        ["rrs"] | ["right", "rear", "surround"] => "Right Rear Surround",
+        ["output" | "out" | "ausgang", n] if n.parse::<u16>().is_ok() => {
+            return format!("Output {n}");
+        }
         _ => l,
     }
     .to_string()
+}
+
+/// A monitor and where it stands: "Mon L", "Monitor links", "Back Monitor".
+fn monitor(words: &[&str]) -> Option<String> {
+    let is = |w: &str| matches!(w, "mon" | "monitor" | "monitors" | "monitore");
+    let place = match words {
+        [w] if is(w) => return Some("Monitor".into()),
+        [w, place] | [place, w] if is(w) => *place,
+        [w] => w.strip_prefix("monitor").or(w.strip_prefix("mon"))?,
+        _ => return None,
+    };
+    let place = match place {
+        "l" | "left" | "links" => "Left",
+        "r" | "right" | "rechts" => "Right",
+        "f" | "front" | "vorn" | "vorne" => "Front",
+        "b" | "back" | "rear" | "hinten" => "Back",
+        "c" | "center" | "centre" | "mitte" => "Center",
+        _ => return None,
+    };
+    Some(format!("Monitor {place}"))
 }
 
 fn is_main(name: &str) -> bool {
@@ -126,6 +164,37 @@ mod tests {
         assert_eq!(mains, [true, true, false, false, false, false]);
         assert_eq!(p[3].0, "Subwoofer");
         assert_eq!(p[4], ("Left Surround".into(), false));
+    }
+
+    #[test]
+    fn usual_names_are_understood() {
+        for (names, want) in [
+            (&["Atmo", "ATMO Speakers", "atmos"][..], "Atmo Speakers"),
+            (&["Click", "Click-Track", "klick"], "Click"),
+            (&["Monitor", "Mon", "Monitors"], "Monitor"),
+            (
+                &[
+                    "Mon L",
+                    "Monitor Left",
+                    "MonL",
+                    "Monitor (links)",
+                    "Left Monitor",
+                ],
+                "Monitor Left",
+            ),
+            (&["Monitor Back", "mon hinten", "Mon. rear"], "Monitor Back"),
+            (&["Out 3", "Output 3", "Ausgang 3"], "Output 3"),
+            (&["Main L", "front left"], "Front Left"),
+            (&["Mono"], "Mono"),
+            // Said as they are.
+            (&["Monitor Drums"], "Monitor Drums"),
+            (&["Monique"], "Monique"),
+            (&["Out back"], "Out back"),
+        ] {
+            for n in names {
+                assert_eq!(spoken(n), want, "{n}");
+            }
+        }
     }
 
     #[test]

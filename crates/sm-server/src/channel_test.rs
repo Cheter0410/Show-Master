@@ -1,7 +1,7 @@
 //! Makes the channel test on a thread of its own: speech takes a moment the
 //! first time, and the engine thread never waits for it.
 
-use crate::speech;
+use crate::{recorded, speech};
 use sm_core::channel_test::{Part, SUB_TEXT};
 use sm_io::channel_test::{beeps, ready_speech, ChannelTest};
 use std::path::{Path, PathBuf};
@@ -64,6 +64,9 @@ impl Maker {
 fn make(dir: Option<&Path>, parts: &[Part], only: Option<usize>, sample_rate: u32) -> Made {
     let mut problem = None;
     let mut say = |text: &str| -> Option<Arc<[f32]>> {
+        if let Some(a) = recorded::clip(text, sample_rate).and_then(ready_speech) {
+            return Some(a);
+        }
         if problem.is_some() {
             return None; // One failed: the others would as well.
         }
