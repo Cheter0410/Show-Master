@@ -1028,6 +1028,73 @@ fn source_name(sources: u16, src: u16) -> String {
     }
 }
 
+/// The right-click menu of a routing cell. Gives the level that was chosen (`Some(None)`: off).
+/// A typed level counts with Enter and when the menu is left, as in the other fields; Escape
+/// drops it.
+fn level_menu(
+    cell: &egui::Response,
+    title: &str,
+    now: Option<f32>,
+    out: &mut Vec<Out>,
+) -> Option<Option<f32>> {
+    let menu = egui::Popup::context_menu(cell)
+        // A click into the field must not close it.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (ctx, menu_id) = (cell.ctx.clone(), menu.get_id());
+    let (field, draft) = (menu_id.with("level"), menu_id.with("draft"));
+    let shown = now.map_or_else(|| "0".into(), fmt_db_field);
+    let mut chosen = None;
+    let inner = menu.show(|ui| {
+        ui.label(RichText::new(title).strong());
+        for (t, db) in [
+            ("0 dB", Some(0.0)),
+            ("-3 dB", Some(-3.0)),
+            ("-6 dB", Some(-6.0)),
+            ("-10 dB", Some(-10.0)),
+            ("Off", None),
+        ] {
+            if ui.button(t).clicked() {
+                chosen = Some(db);
+                ui.close();
+            }
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Level");
+            let typed = ui.data(|d| d.get_temp::<String>(draft));
+            let mut text = typed.unwrap_or_else(|| shown.clone());
+            let r = ui
+                .add(
+                    egui::TextEdit::singleline(&mut text)
+                        .id(field)
+                        .desired_width(60.0),
+                )
+                .accessible_name("Crosspoint level");
+            ui.label("dB");
+            if r.gained_focus() {
+                fields::select_all(ui.ctx(), field, &text);
+            }
+            if r.changed() {
+                ui.data_mut(|d| d.insert_temp(draft, text));
+            }
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                ui.close();
+            }
+        });
+    });
+    if inner.is_some() && !egui::Popup::is_id_open(&ctx, menu_id) {
+        let typed = ctx.data_mut(|d| d.remove_temp::<String>(draft));
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if let Some(text) = typed.filter(|t| chosen.is_none() && !escape && *t != shown) {
+            match parse_db(&text) {
+                Ok(db) => chosen = Some((db > DB_FLOOR).then_some(db.min(12.0))),
+                Err(e) => out.push(Out::Error(e)),
+            }
+        }
+    }
+    chosen
+}
+
 pub(crate) fn routing_tab(ui: &mut Ui, show: &Show, cue: &Cue, out: &mut Vec<Out>) {
     let CueKind::Audio(a) = &cue.kind else { return };
     let id = cue.id;
@@ -1119,65 +1186,10 @@ pub(crate) fn routing_tab(ui: &mut Ui, show: &Show, cue: &Cue, out: &mut Vec<Out
                                 let db = if point.is_some() { None } else { Some(0.0) };
                                 out.push(set(set_point(a, outputs.len(), src, oi, db)));
                             }
-                            resp.context_menu(|ui| {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} to {}",
-                                        source_name(sources, src),
-                                        o.name
-                                    ))
-                                    .strong(),
-                                );
-                                for (t, db) in [
-                                    ("0 dB", Some(0.0)),
-                                    ("-3 dB", Some(-3.0)),
-                                    ("-6 dB", Some(-6.0)),
-                                    ("-10 dB", Some(-10.0)),
-                                    ("Off", None),
-                                ] {
-                                    if ui.button(t).clicked() {
-                                        out.push(set(set_point(a, outputs.len(), src, oi, db)));
-                                        ui.close();
-                                    }
-                                }
-                                ui.separator();
-                                let tid = ui.scope_id().with("route_db");
-                                let mut text =
-                                    ui.data(|d| d.get_temp::<String>(tid)).unwrap_or_else(|| {
-                                        point
-                                            .map(|p| fmt_db_field(p.db))
-                                            .unwrap_or_else(|| "0".into())
-                                    });
-                                ui.horizontal(|ui| {
-                                    ui.label("Level");
-                                    let r = ui
-                                        .add(
-                                            egui::TextEdit::singleline(&mut text)
-                                                .desired_width(60.0),
-                                        )
-                                        .accessible_name("Crosspoint level");
-                                    ui.label("dB");
-                                    if r.lost_focus()
-                                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                    {
-                                        match parse_db(&text) {
-                                            Ok(db) => {
-                                                let db = (db > DB_FLOOR).then_some(db.min(12.0));
-                                                out.push(set(set_point(
-                                                    a,
-                                                    outputs.len(),
-                                                    src,
-                                                    oi,
-                                                    db,
-                                                )));
-                                                ui.close();
-                                            }
-                                            Err(e) => out.push(Out::Error(e)),
-                                        }
-                                    }
-                                });
-                                ui.data_mut(|d| d.insert_temp(tid, text));
-                            });
+                            let title = format!("{} to {}", source_name(sources, src), o.name);
+                            if let Some(db) = level_menu(&resp, &title, point.map(|p| p.db), out) {
+                                out.push(set(set_point(a, outputs.len(), src, oi, db)));
+                            }
                         }
                         ui.end_row();
                     }

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{settle, Env};
+use common::{settle, shot, Env};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use serde_json::Value;
@@ -165,6 +165,64 @@ fn delete_hotkey_removes_the_selected_cue() {
     h.key_press(egui::Key::Delete);
     env.wait(&mut h, "cue deleted", |s| find_cue(s, id).is_none());
     assert!(h.query_by_label("Cue 7 Note").is_none());
+}
+
+/// Opens the menu of a routing cell and clicks into its level field.
+fn open_level(h: &mut Harness<'static, App>) {
+    h.get_by_label("Route L to R").click_secondary();
+    settle(h);
+    h.get_by_label("Crosspoint level").click();
+    settle(h);
+    settle(h);
+    assert!(h.query_by_label("Crosspoint level").is_some(), "stays open");
+}
+
+/// A click into the level field closed the menu: no level could be typed.
+#[test]
+fn a_routing_level_can_be_typed() {
+    let env = Env::demo();
+    let mut h = harness(&env);
+    let id = id_of(&env, "1");
+    h.get_by_label("Cue 1 Intro").click();
+    settle(&mut h);
+    h.get_by_label("Routing tab").click();
+    settle(&mut h);
+    let level = |s: &serde_json::Value| {
+        let c = find_cue(s, id)?;
+        let all = c["kind"]["routing"].as_array()?;
+        let p = all.iter().find(|p| p["src"] == 0 && p["out"] == 1)?;
+        p["db"].as_f64()
+    };
+    // What was in the field is replaced by what is typed.
+    open_level(&mut h);
+    h.get_by_label("Crosspoint level").type_text("-4.5");
+    settle(&mut h);
+    shot(&mut h, "routing-level");
+    h.key_press(egui::Key::Enter);
+    env.wait(&mut h, "-4.5 dB", |s| level(s) == Some(-4.5));
+    settle(&mut h);
+    assert!(h.query_by_label("Crosspoint level").is_none());
+    // Left with a click elsewhere: it counts too.
+    open_level(&mut h);
+    h.get_by_label("Crosspoint level").type_text("-7");
+    settle(&mut h);
+    h.get_by_label("Routing tab").click();
+    env.wait(&mut h, "-7 dB", |s| level(s) == Some(-7.0));
+    settle(&mut h);
+    // Escape drops it.
+    open_level(&mut h);
+    h.get_by_label("Crosspoint level").type_text("-20");
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    settle(&mut h);
+    assert!(h.query_by_label("Crosspoint level").is_none());
+    assert_eq!(level(&env.state()), Some(-7.0));
+    // The levels in the menu still work.
+    h.get_by_label("Route L to R").click_secondary();
+    settle(&mut h);
+    h.get_by_label("-3 dB").click();
+    env.wait(&mut h, "-3 dB", |s| level(s) == Some(-3.0));
 }
 
 #[test]

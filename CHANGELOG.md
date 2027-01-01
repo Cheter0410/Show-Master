@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.3
+
+- Routing of an audio cue: a level can be typed again. The menu of a cell closed as soon as you clicked into the field.
+  What is typed counts with Enter or a click elsewhere; Escape drops it.
+
 ## 1.13.2
 
 - **Output test:** the computer's own voice says the names (Linux needs espeak-ng for it), a man's where there is one.
