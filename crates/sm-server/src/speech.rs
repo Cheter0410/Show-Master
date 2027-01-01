@@ -1,5 +1,5 @@
-//! Spoken words for the channel test that were not recorded (`recorded.rs`), by the computer's own
-//! voice (offline), a man's as in the recordings where there is one.
+//! Spoken words for the channel test, by the computer's own voice (offline), a man's where there is
+//! one, or from recordings the user has put into the folder `own`.
 //! Each text is spoken once and kept as a WAV file for every show.
 
 use sm_audio::{FileSource, FileSourceOpts, SampleSource};
@@ -7,8 +7,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// `text` as mono samples, spoken now if it never was before.
+/// `text` as mono samples: the user's own recording, or spoken now if it never was before.
 pub fn clip(dir: &Path, text: &str, sample_rate: u32) -> Result<Vec<f32>, String> {
+    if let Ok(audio) = read(&own_file(dir, text), sample_rate) {
+        return Ok(audio);
+    }
     let file = file_for(dir, text);
     if let Ok(audio) = read(&file, sample_rate) {
         return Ok(audio);
@@ -17,6 +20,16 @@ pub fn clip(dir: &Path, text: &str, sample_rate: u32) -> Result<Vec<f32>, String
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     speak(&file, text)?;
     read(&file, sample_rate)
+}
+
+/// A recording of the user's own, for this computer: `own/front-left.wav` for "Front Left".
+fn own_file(dir: &Path, text: &str) -> PathBuf {
+    let low = text.to_lowercase();
+    let words: Vec<&str> = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    dir.join("own").join(format!("{}.wav", words.join("-")))
 }
 
 /// The name shows the text; the number keeps texts apart that look the same as a file name.
@@ -200,6 +213,13 @@ mod tests {
         let audio = clip(d.path(), "Front Left", 48_000).unwrap();
         assert_eq!(audio.len(), 480);
         assert!((audio[10] - 0.25).abs() < 1e-3);
+        // A recording of the user's own comes first.
+        let own = own_file(d.path(), "Drum  fill!");
+        assert_eq!(own, d.path().join("own").join("drum-fill.wav"));
+        std::fs::create_dir_all(d.path().join("own")).unwrap();
+        std::fs::copy(&file, &own).unwrap();
+        let audio = clip(d.path(), "Drum fill", 48_000).unwrap();
+        assert_eq!(audio.len(), 480);
     }
 
     #[test]

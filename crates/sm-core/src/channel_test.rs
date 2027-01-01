@@ -19,7 +19,8 @@ pub struct Part {
 }
 
 /// What a voice says for the usual names of outputs, also short or German ones; other names are
-/// said as they are. There are recordings of what comes out here (sm-server, `recorded.rs`).
+/// said as they are. The user's own recordings are found by what comes out
+/// here (sm-server, `speech.rs`).
 fn spoken(label: &str) -> String {
     let l = label.trim();
     let low = l.to_lowercase();

@@ -1,10 +1,16 @@
 # Changelog
 
+## 1.13.2
+
+- **Output test:** the computer's own voice says the names (Linux needs espeak-ng for it), a man's where there is one.
+  Recordings of your own come first: WAV files in `speech/own` next to the settings, named like what is said, such as
+  `front-left.wav`.
+
 ## 1.13.1
 
-- **Output test** with a recorded voice for the usual names: front, center, surrounds, subwoofer, mono, Atmo Speakers,
-  Click, Monitor (left, right, front, back, center) and Output 1 to 8. Short and German names find it too ("Mon L",
-  "Monitor links", "Atmo"). Other names are still spoken by the computer, now with a man's voice where there is one.
+- **Output test:** usual names of outputs are understood, also short or German: "Atmo" is said as Atmo Speakers, "Mon L"
+  and "Monitor links" as Monitor Left, "Out 3" as Output 3.
+- A try with recorded names, taken out again in 1.13.2.
 
 ## 1.13.0
 
